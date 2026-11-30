@@ -20,7 +20,7 @@ Di HP, buka alamat GitHub di atas lalu pilih **Tambahkan ke layar utama**: aplik
 | **Buku Besar** | Mutasi per akun dengan saldo berjalan, plus **Buku Pembantu**: piutang pelanggan, piutang karyawan, hutang supplier, saham per pemegang saham. |
 | **Laba Rugi** | Bagian 1 usaha halal (Pendapatan, HPP dari stok opname, Beban, Zakat Mal, Laba Bersih). Bagian 2 Perhitungan Hasil Alkohol, terpisah. |
 | **Neraca** | Aktiva vs passiva dengan penanda seimbang; Dana Hasil Alkohol (305) ditampilkan terpisah. |
-| **Pengaturan** | Profil resto, bagan akun, menu (impor dari Excel), kontak, saldo awal, pengguna & PIN, log aktivitas. |
+| **Pengaturan** | Profil resto, bagan akun, menu dengan foto (unggah/kamera, otomatis diperkecil; impor dari Excel), kontak, saldo awal, pengguna & PIN, log aktivitas. |
 
 ### Aturan penting
 

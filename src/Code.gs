@@ -22,6 +22,7 @@ var TANPA_LOGIN = true;
 var SH = {
   AKUN: ['Kode', 'Nama', 'SaldoNormal', 'Pos', 'Golongan', 'Kelompok', 'Aktif'],
   MENU: ['ID', 'Nama', 'Kategori', 'Harga', 'Kelompok', 'Aktif'],
+  MENU_FOTO: ['ID', 'Foto'],
   POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'OPR', 'Meja', 'KodePelanggan', 'SubHalal', 'SubAlkohol', 'Diskon',
     'NetHalal', 'NetAlkohol', 'PajakHalal', 'PajakAlkohol', 'ServHalal', 'ServAlkohol', 'Total', 'Metode',
     'Dibayar', 'Kembali', 'Status', 'TanggalRekap', 'Catatan'],
@@ -38,7 +39,7 @@ var SH = {
 
 // Kolom yang harus disimpan sebagai teks (supaya tanggal tidak diubah otomatis oleh Sheet)
 var TEKS = {
-  AKUN: ['Kode'], MENU: ['ID'], POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'TanggalRekap', 'KodePelanggan'],
+  AKUN: ['Kode'], MENU: ['ID'], MENU_FOTO: ['ID'], POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'TanggalRekap', 'KodePelanggan'],
   POS_DETAIL: ['No', 'IDMenu'], JURNAL: ['ID', 'Tanggal', 'Kode', 'Kontak', 'Ref', 'DibuatPada'],
   KONTAK: ['Kode', 'NoRek'], STOK_OPNAME: ['Tanggal'], SALDO_AWAL: ['Kode', 'Kontak'],
   PENGGUNA: ['Kode'], PENGATURAN: ['Kunci', 'Nilai'], LOG: ['Waktu']
@@ -69,6 +70,7 @@ var IZIN = {
   akunSimpan: ['ADMIN'],
   menuSimpan: ['ADMIN'],
   menuImpor: ['ADMIN'],
+  menuFoto: PERAN,
   kontakSimpan: ['ADMIN'],
   saldoAwalDaftar: ['ADMIN', 'PEMILIK'],
   saldoAwalSimpan: ['ADMIN'],
@@ -221,7 +223,7 @@ function setup() {
 }
 
 function ensureSetup_() {
-  if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1') setup();
+  if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO')) setup();
 }
 
 function pasangTriggerTutupKasir() {
@@ -470,8 +472,24 @@ AKSI.menuSimpan = function (d, user) {
   var obj = { ID: id, Nama: d.nama, Kategori: d.kategori || (kel === 'ALKOHOL' ? 'Alkohol' : 'Makanan'), Harga: rp_(d.harga), Kelompok: kel, Aktif: d.aktif === 'TIDAK' ? 'TIDAK' : 'YA' };
   var ada = semua.filter(function (r) { return String(r.ID) === id; })[0];
   if (ada) updateRow_('MENU', ada._row, obj); else append_('MENU', [obj]);
+  if (d.foto !== undefined && d.foto !== null) simpanFotoMenu_(id, String(d.foto));
   log_(user, 'MENU_SIMPAN', obj);
   return AKSI.bootstrap({}, user).menu;
+};
+
+/** Foto menu disimpan sebagai gambar kecil (JPEG, ±25 KB) di sheet MENU_FOTO. Kosong = hapus foto. */
+function simpanFotoMenu_(id, foto) {
+  if (foto && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(foto)) throw new Error('Format foto tidak dikenal.');
+  if (foto.length > 49000) throw new Error('Foto terlalu besar, coba foto lain.');
+  var ada = rows_('MENU_FOTO').filter(function (r) { return String(r.ID) === id; });
+  if (ada.length) deleteRows_('MENU_FOTO', ada.map(function (r) { return r._row; }));
+  if (foto) append_('MENU_FOTO', [{ ID: id, Foto: foto }]);
+}
+
+AKSI.menuFoto = function () {
+  var m = {};
+  rows_('MENU_FOTO').forEach(function (r) { if (r.Foto) m[String(r.ID)] = String(r.Foto); });
+  return m;
 };
 
 AKSI.menuImpor = function (d, user) {

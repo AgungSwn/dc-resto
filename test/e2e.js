@@ -111,11 +111,39 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.click('#modalBody .btn-primary'); await idle(p);
   ok('Impor 5 menu', (await toast(p)).includes('5 menu'));
 
+  // Foto menu: gambar besar 3000x2000 diperkecil otomatis
+  const fotoB64 = await p.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 3000; c.height = 2000; const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 3000, 2000); gr.addColorStop(0, '#c58b4a'); gr.addColorStop(1, '#3b4a22'); g.fillStyle = gr; g.fillRect(0, 0, 3000, 2000);
+    for (let i = 0; i < 60; i++) { g.fillStyle = 'hsl(' + (i * 37 % 360) + ',55%,55%)'; g.beginPath(); g.arc((i * 211) % 3000, (i * 97) % 2000, 60 + (i % 7) * 25, 0, 7); g.fill(); }
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await p.click('#setBody tr:has-text("Nasi Goreng")');
+  await p.setInputFiles('#fmFile', { name: 'nasi-goreng.png', mimeType: 'image/png', buffer: Buffer.from(fotoB64, 'base64') });
+  await p.waitForSelector('#fmPrev img', { timeout: 5000 });
+  const ukuran = await p.evaluate(() => S.fotoBaru.length);
+  ok('Foto diperkecil (< 49.000 karakter)', ukuran > 1000 && ukuran < 49000, String(ukuran));
+  await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle(p); await p.waitForTimeout(300);
+  ok('Foto tampil di daftar menu', await p.$('#setBody tr:has-text("Nasi Goreng") img.thumb') !== null);
+  const tersimpan = gas.ss.getSheetByName('MENU_FOTO').data.length;
+  ok('Foto tersimpan di sheet MENU_FOTO', tersimpan === 2, String(tersimpan));
+  await p.click('#setBody tr:has-text("Nasi Goreng")'); await p.click('#modalBody button:has-text("Hapus foto")');
+  await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle(p); await p.waitForTimeout(300);
+  ok('Hapus foto', gas.ss.getSheetByName('MENU_FOTO').data.length === 1);
+  await p.click('#setBody tr:has-text("Nasi Goreng")');
+  await p.setInputFiles('#fmFile', { name: 'nasi-goreng.png', mimeType: 'image/png', buffer: Buffer.from(fotoB64, 'base64') });
+  await p.waitForSelector('#fmPrev img'); await p.screenshot({ path: OUT + '/09_form_menu_foto.png' });
+  await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle(p);
+  await p.click('#setBody tr:has-text("Kopi Bali")');
+  await p.setInputFiles('#fmFile', { name: 'kopi.png', mimeType: 'image/png', buffer: require('fs').readFileSync(require('path').join(__dirname, '..', 'icon-512.png')) });
+  await p.waitForSelector('#fmPrev img'); await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle(p); await p.waitForTimeout(300);
+
   // POS
   await p.click('#nav button[data-tab="pos"]'); await idle(p);
   await p.click('.mi:has-text("Nasi Goreng")'); await p.click('.mi:has-text("Kopi Bali")'); await p.click('.mi:has-text("Kopi Bali")'); await p.click('.mi:has-text("Bintang")');
   await p.fill('#posMeja', '3');
   ok('Total keranjang 155.000', (await p.textContent('#cartTot')).includes('155.000'));
+  ok('Foto tampil di kartu menu POS', (await p.$$('.mi img.ph')).length === 2);
   await p.screenshot({ path: OUT + '/04_pos_laptop.png' });
   await p.click('#btnBayar'); await p.fill('#payUang', '200000'); await p.dispatchEvent('#payUang', 'input');
   ok('Kembalian 45.000', (await p.textContent('#payKembali')).includes('45.000'));

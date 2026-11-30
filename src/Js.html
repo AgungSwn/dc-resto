@@ -84,9 +84,9 @@ var UI = {
   }
 };
 
-function call(action, data) {
+function call(action, data, diam) {
   return new Promise(function (res, rej) {
-    UI.load(true);
+    if (!diam) UI.load(true);
     google.script.run.withSuccessHandler(function (r) {
       UI.load(false);
       if (r && r.ok) return res(r.data);
@@ -144,7 +144,7 @@ var App = {
   },
   start: function () {
     call('bootstrap').then(function (b) {
-      S.boot = b; S.user = b.user;
+      S.boot = b; S.user = b.user; S.foto = S.foto || {}; SET.muatFoto();
       $('login').hidden = true; $('app').hidden = false;
       App.shell();
       var first = TABS.filter(function (t) { return can(t.need); })[0];
@@ -267,7 +267,7 @@ var POS = {
       return (S.posKat === 'Semua' || m.kategori === S.posKat) && (!S.posCari || m.nama.toLowerCase().indexOf(S.posCari.toLowerCase()) >= 0);
     });
     $('menuGrid').innerHTML = list.length ? list.map(function (m) {
-      return '<button class="mi' + (m.kelompok === 'ALKOHOL' ? ' alk' : '') + '" onclick="POS.tambah(\'' + esc(m.id) + '\')"><span class="nm">' + esc(m.nama) + '</span><span class="hg">' + rp(m.harga) + '</span></button>';
+      return '<button class="mi' + (m.kelompok === 'ALKOHOL' ? ' alk' : '') + '" onclick="POS.tambah(\'' + esc(m.id) + '\')">' + (S.foto[m.id] ? '<img class="ph" src="' + esc(S.foto[m.id]) + '" alt="">' : '') + '<span class="nm">' + esc(m.nama) + '</span><span class="hg">' + rp(m.harga) + '</span></button>';
     }).join('') : '<div class="empty" style="grid-column:1/-1">Menu tidak ditemukan.</div>';
   },
   renderCart: function () {
@@ -803,21 +803,62 @@ var SET = {
   menu: function () {
     var ro = !can('menuSimpan');
     $('setBody').innerHTML = (ro ? '' : '<div class="card-head"><span class="muted small">' + S.boot.menu.length + ' menu. Menu kelompok ALKOHOL otomatis masuk jurnal AL / akun 410.</span><div class="row"><button class="btn btn-sm" onclick="SET.impor()">Impor dari Excel</button><button class="btn btn-primary btn-sm" onclick="SET.formMenu()">' + IC.plus + ' Menu</button></div></div>') +
-      (S.boot.menu.length ? '<div class="tbl-wrap"><table><tr><th>ID</th><th>Nama</th><th>Kategori</th><th class="num">Harga</th><th>Kelompok</th><th>Aktif</th></tr>' + S.boot.menu.map(function (m) {
-        return '<tr' + (ro ? '' : ' class="click" onclick="SET.formMenu(\'' + esc(m.id) + '\')"') + '><td>' + esc(m.id) + '</td><td>' + esc(m.nama) + '</td><td>' + esc(m.kategori) + '</td><td class="num">' + nf(m.harga) + '</td><td>' + kelBadge(m.kelompok) + '</td><td>' + esc(m.aktif) + '</td></tr>';
+      (S.boot.menu.length ? '<div class="tbl-wrap"><table><tr><th>Foto</th><th>ID</th><th>Nama</th><th>Kategori</th><th class="num">Harga</th><th>Kelompok</th><th>Aktif</th></tr>' + S.boot.menu.map(function (m) {
+        return '<tr' + (ro ? '' : ' class="click" onclick="SET.formMenu(\'' + esc(m.id) + '\')"') + '><td>' + (S.foto[m.id] ? '<img class="thumb" src="' + esc(S.foto[m.id]) + '" alt="">' : '<span class="thumb"></span>') + '</td><td>' + esc(m.id) + '</td><td>' + esc(m.nama) + '</td><td>' + esc(m.kategori) + '</td><td class="num">' + nf(m.harga) + '</td><td>' + kelBadge(m.kelompok) + '</td><td>' + esc(m.aktif) + '</td></tr>';
       }).join('') + '</table></div>' : '<div class="empty">' + IC.box + '<p>Belum ada menu. POS aktif setelah menu diisi.</p></div>');
   },
   formMenu: function (id) {
+    S.fotoBaru = undefined;
     var m = id ? S.boot.menu.filter(function (x) { return x.id === id; })[0] : { id: '', nama: '', kategori: 'Makanan', harga: 0, kelompok: 'HALAL', aktif: 'YA' };
     UI.open(id ? 'Ubah menu ' + id : 'Menu baru', '<div class="grid2"><div class="field"><label>Nama menu</label><input id="fmNama" value="' + esc(m.nama) + '"></div><div class="field"><label>Kategori</label><input id="fmKat" list="katList" value="' + esc(m.kategori) + '"><datalist id="katList"><option>Makanan</option><option>Minuman</option><option>Kopi</option><option>Snack</option><option>Alkohol</option></datalist></div>' +
       '<div class="field"><label>Harga</label>' + moneyInput('fmHarga', m.harga) + '</div><div class="field"><label>Kelompok</label><select id="fmKel">' + opt([['HALAL', 'Halal'], ['ALKOHOL', 'Alkohol']], m.kelompok) + '</select></div>' +
-      '<div class="field"><label>Aktif</label><select id="fmAktif">' + opt([['YA', 'YA'], ['TIDAK', 'TIDAK']], m.aktif) + '</select></div></div>' +
+      '<div class="field"><label>Aktif</label><select id="fmAktif">' + opt([['YA', 'YA'], ['TIDAK', 'TIDAK']], m.aktif) + '</select></div>' +
+      '<div class="field" style="grid-column:1/-1"><label>Foto</label><div class="foto-box"><div class="foto-prev" id="fmPrev">' + (S.foto[m.id] ? '<img src="' + esc(S.foto[m.id]) + '" alt="Foto menu">' : IC.box) + '</div>' +
+      '<div class="foto-act"><label class="btn btn-sm">Pilih / ambil foto<input type="file" id="fmFile" accept="image/*" hidden onchange="SET.pilihFoto(this)"></label>' +
+      '<button class="btn btn-sm btn-danger" onclick="SET.hapusFoto()">Hapus foto</button><span class="small muted">Foto otomatis diperkecil supaya aplikasi tetap ringan.</span></div></div></div></div>' +
       '<div class="modal-foot"><button class="btn" onclick="UI.close()">Batal</button><button class="btn btn-primary" onclick="SET.simpanMenu(\'' + esc(m.id) + '\')">Simpan</button></div>');
   },
   simpanMenu: function (id) {
-    call('menuSimpan', { id: id, nama: val('fmNama'), kategori: val('fmKat'), harga: num(val('fmHarga')), kelompok: val('fmKel'), aktif: val('fmAktif') })
-      .then(function (list) { S.boot.menu = list; UI.close(); SET.menu(); UI.toast('Menu tersimpan.'); }).catch(gagal);
+    var d = { id: id, nama: val('fmNama'), kategori: val('fmKat'), harga: num(val('fmHarga')), kelompok: val('fmKel'), aktif: val('fmAktif') };
+    var ubahFoto = S.fotoBaru !== undefined;
+    if (ubahFoto) d.foto = S.fotoBaru;
+    call('menuSimpan', d).then(function (list) {
+      S.boot.menu = list; UI.close(); SET.menu(); UI.toast('Menu tersimpan.');
+      if (ubahFoto) SET.muatFoto();
+    }).catch(gagal);
   },
+  muatFoto: function () {
+    call('menuFoto', {}, true).then(function (m) {
+      S.foto = m;
+      if (S.tab === 'pos' && $('menuGrid')) POS.renderMenu();
+      if (S.tab === 'set' && S.sub.set === 'menu' && $('setBody')) SET.menu();
+    }).catch(function () { });
+  },
+  /** Perkecil foto: potong 4:3 di tengah, 360×270 px, JPEG. */
+  pilihFoto: function (input) {
+    var f = input.files && input.files[0];
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { UI.toast('File harus berupa gambar.', true); return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var W = 360, H = 270, c = document.createElement('canvas'); c.width = W; c.height = H;
+        var r = Math.max(W / img.width, H / img.height), w = img.width * r, h = img.height * r;
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+        g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+        var q = [0.8, 0.68, 0.55, 0.42], url = '';
+        for (var i = 0; i < q.length; i++) { url = c.toDataURL('image/jpeg', q[i]); if (url.length < 45000) break; }
+        if (url.length >= 49000) { UI.toast('Foto terlalu detail, coba foto lain.', true); return; }
+        S.fotoBaru = url;
+        $('fmPrev').innerHTML = '<img src="' + url + '" alt="Foto menu">';
+      };
+      img.onerror = function () { UI.toast('Gambar tidak bisa dibaca.', true); };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(f);
+  },
+  hapusFoto: function () { S.fotoBaru = ''; $('fmPrev').innerHTML = IC.box; },
   impor: function () {
     UI.open('Impor menu dari Excel', '<p class="small">Di Excel, siapkan 4 kolom: <b>Nama · Kategori · Harga · Kelompok</b> (HALAL atau ALKOHOL). Blok barisnya (tanpa judul), salin, lalu tempel di bawah.</p>' +
       '<textarea id="imTeks" placeholder="Nasi Goreng&#9;Makanan&#9;35000&#9;HALAL&#10;Bintang Beer&#9;Alkohol&#9;70000&#9;ALKOHOL"></textarea>' +

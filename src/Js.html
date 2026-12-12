@@ -489,7 +489,7 @@ var JR = {
       '<div class="grid2"><div class="field"><label>Tanggal</label><input type="date" id="mfTgl" value="' + esc(f.tanggal) + '"></div>' +
       '<div class="field"><label>Kode TX (opsional)</label><input id="mfTx" maxlength="30" value="' + esc(f.kodeTx) + '"></div></div>' +
       '<div class="field" style="margin-top:12px"><label>Keterangan</label><input id="mfKet" maxlength="200" value="' + esc(f.keterangan) + '" placeholder="mis. BELANJA PASAR" autocomplete="off"></div>' +
-      '<div id="mfPola" class="chips noprint" style="margin-top:10px"></div>' +
+      '<div id="mfPola" class="noprint" style="margin-top:10px"></div>' +
       '<div class="grid2" style="margin-top:12px"><div class="field"><label>Akun Debit</label><select id="mfD" onchange="JR.cekKel()"><option value="">— pilih akun —</option>' + opt(ak, f.akunDebit) + '</select>' +
       '<div id="mfKDw" style="margin-top:6px"><select id="mfKD">' + opt(ko, f.kontakDebit) + '</select></div></div>' +
       '<div class="field"><label>Akun Kredit</label><select id="mfK" onchange="JR.cekKel()"><option value="">— pilih akun —</option>' + opt(ak, f.akunKredit) + '</select>' +
@@ -504,9 +504,9 @@ var JR = {
   muatPola: function () {
     var isi = function (p) {
       S.pola = p;
-      if ($('mfPola')) $('mfPola').innerHTML = p.length ? '<span class="small muted" style="width:100%">Pasangan akun yang sering dipakai:</span>' + p.map(function (x, i) {
-        return '<button onclick="JR.pakaiPola(' + i + ')">' + esc(x.debitNama) + ' → ' + esc(x.kreditNama) + '</button>';
-      }).join('') : '';
+      if ($('mfPola')) $('mfPola').innerHTML = p.length ? '<div class="small muted" style="margin-bottom:6px">Pasangan akun yang sering dipakai (ketuk untuk mengisi):</div><div class="pola">' + p.map(function (x, i) {
+        return '<button type="button" onclick="JR.pakaiPola(' + i + ')">' + esc(x.debitNama) + ' → ' + esc(x.kreditNama) + '</button>';
+      }).join('') + '</div>' : '';
     };
     if (S.pola) return isi(S.pola);
     call('jurnalPola', {}, true).then(isi).catch(function () { });

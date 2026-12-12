@@ -267,7 +267,7 @@ var POS = {
       return (S.posKat === 'Semua' || m.kategori === S.posKat) && (!S.posCari || m.nama.toLowerCase().indexOf(S.posCari.toLowerCase()) >= 0);
     });
     $('menuGrid').innerHTML = list.length ? list.map(function (m) {
-      return '<button class="mi' + (m.kelompok === 'ALKOHOL' ? ' alk' : '') + '" onclick="POS.tambah(\'' + esc(m.id) + '\')">' + (S.foto[m.id] ? '<img class="ph" src="' + esc(S.foto[m.id]) + '" alt="">' : '') + '<span class="nm">' + esc(m.nama) + '</span><span class="hg">' + rp(m.harga) + '</span></button>';
+      return '<button class="mi' + (m.kelompok === 'ALKOHOL' ? ' alk' : '') + '" title="' + esc(m.nama) + '" onclick="POS.tambah(\'' + esc(m.id) + '\')">' + (S.foto[m.id] ? '<img class="ph" src="' + esc(S.foto[m.id]) + '" alt="">' : '') + '<span class="nm">' + esc(m.nama).replace(/\//g, '/<wbr>') + '</span><span class="hg">' + rp(m.harga) + '</span></button>';
     }).join('') : '<div class="empty" style="grid-column:1/-1">Menu tidak ditemukan.</div>';
   },
   renderCart: function () {

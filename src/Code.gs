@@ -67,6 +67,8 @@ var IZIN = {
   jurnalDaftar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
   jurnalAmbil: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
   jurnalPola: ['OPERATOR', 'SPV', 'ADMIN'],
+  sinkronSekarang: ['OPERATOR', 'SPV', 'ADMIN'],
+  sinkronStatus: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
   penjualanHarian: ['OPERATOR', 'SPV', 'ADMIN'],
   pembelianAlkohol: ['OPERATOR', 'SPV', 'ADMIN'],
   bukuBesar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
@@ -613,6 +615,7 @@ function cekBolehUbah_(baris, user) {
   if (!baris.length) throw new Error('Jurnal tidak ditemukan.');
   var b = baris[0];
   if (b.Sumber === 'POS' || b.Sumber === 'POS_VOID') throw new Error('Jurnal dari POS tidak bisa diubah. Gunakan void struk.');
+  if (b.Sumber === 'SINKRON_GS') throw new Error('Jurnal ini berasal dari Google Sheet admin (DC RESTO 2026). Ubah atau hapus di sheet tersebut; aplikasi ikut berubah saat sinkron berikutnya.');
   if (user.peran === 'OPERATOR') {
     if (String(b.OPR) !== user.kode) throw new Error('Operator hanya boleh mengubah jurnal miliknya sendiri.');
     if (String(b.DibuatPada).slice(0, 10) !== hariIni_()) throw new Error('Operator hanya boleh mengubah jurnal di hari yang sama.');
@@ -1417,6 +1420,180 @@ AKSI.kartuKontak = function (d) {
 };
 
 function petaAkunCtx_(ctx) { var m = {}; ctx.akun.forEach(function (a) { m[a.kode] = a; }); return m; }
+
+// ===================== SINKRON GOOGLE SHEET ADMIN (masa uji paralel) =====================
+/*
+ * Selama masa uji paralel, admin tetap menginput jurnal di Google Sheet "DC RESTO 2026" (tab JURNAL,
+ * format lama: NO · TANGGAL · OPR · KETERANGAN · KODE · NAMA AKUN · DEBIT · KREDIT · AKUN LAWAN · … · KODE CST/SUP/UB).
+ * sinkronGS() menyalin isinya ke Jurnal Umum aplikasi sebagai pasangan debit–kredit (Sumber SINKRON_GS).
+ * Google Sheet admin adalah sumber utama: baris yang diubah/dihapus di sana ikut berubah/terhapus di aplikasi.
+ * Jalankan pasangTriggerSinkronGS() sekali untuk sinkron otomatis tiap 15 menit.
+ */
+var SINKRON_SUMBER_AWAL = '1jby4qnIItPLLMcu__QjgV05oD3TdLEx5bXbu6wCMqwU';
+var SINKRON_TAB = 'JURNAL';
+var SINKRON_BARIS_AWAL = 4; // data mulai baris 4 (baris 2–3 judul kolom)
+
+function pasangTriggerSinkronGS() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'sinkronGS') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('sinkronGS').timeBased().everyMinutes(15).create();
+  var hasil = sinkronGS();
+  return 'Sinkron otomatis tiap 15 menit terpasang. ' + hasil.pesan;
+}
+
+function hentikanSinkronGS() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'sinkronGS') ScriptApp.deleteTrigger(t);
+  });
+  setSet_('SINKRON_STATUS', 'BERHENTI');
+  return 'Sinkron otomatis dihentikan.';
+}
+
+/** Baca tab JURNAL Google Sheet admin → daftar pasangan {ref, tanggal, opr, keterangan, baris[]} */
+function bacaSumberGS_(id) {
+  var sh = SpreadsheetApp.openById(id).getSheetByName(SINKRON_TAB);
+  if (!sh) throw new Error('Tab ' + SINKRON_TAB + ' tidak ditemukan di Google Sheet admin.');
+  var n = sh.getLastRow() - SINKRON_BARIS_AWAL + 1;
+  if (n < 1) return [];
+  var vals = sh.getRange(SINKRON_BARIS_AWAL, 2, n, 12).getValues(); // kolom B..M
+  return vals.map(function (r, i) {
+    return { baris: SINKRON_BARIS_AWAL + i, no: r[0], tgl: r[1], opr: r[2], ket: r[3], kode: r[4], debit: r[6], kredit: r[7], kontak: r[10] };
+  });
+}
+
+function angkaGS_(v) {
+  if (typeof v === 'number') return Math.round(v);
+  var s = String(v || '').replace(/[^\d,-]/g, '').replace(',', '.');
+  return Math.round(Number(s) || 0);
+}
+
+function tanggalGS_(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
+  var s = String(v || '').trim();
+  var m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[0];
+  m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  var bln = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MEI: 5, MAY: 5, JUN: 6, JUL: 7, AGU: 8, AGS: 8, AUG: 8, SEP: 9, OKT: 10, OCT: 10, NOV: 11, DES: 12, DEC: 12 };
+  m = s.toUpperCase().match(/(\d{1,2})\s+([A-Z]{3})[A-Z]*\s+(\d{4})/);
+  if (m && bln[m[2]]) return m[3] + '-' + ('0' + bln[m[2]]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return '';
+}
+
+/**
+ * Susun baris sumber menjadi jurnal seimbang: baris berurutan di tanggal yang sama
+ * dikumpulkan sampai debit = kredit (umumnya 2 baris: debit + kredit).
+ */
+function susunJurnalGS_(baris, peta) {
+  var hasil = [], galat = [], cur = [];
+  var tutup = function (alasan) {
+    if (!cur.length) return;
+    galat.push('Baris ' + cur[0].baris + (cur.length > 1 ? '–' + cur[cur.length - 1].baris : '') + ': ' + alasan);
+    cur = [];
+  };
+  baris.forEach(function (x) {
+    var kode = String(x.kode === '' || x.kode === null ? '' : x.kode).replace(/\.0+$/, '').trim();
+    var d = angkaGS_(x.debit), k = angkaGS_(x.kredit);
+    if (!kode && !d && !k) return; // baris kosong / nomor saja
+    var tgl = tanggalGS_(x.tgl);
+    var b = { baris: x.baris, no: String(x.no), tgl: tgl, opr: String(x.opr || '').trim(), ket: String(x.ket || '').trim(), kode: kode, debit: d, kredit: k, kontak: String(x.kontak || '').trim() };
+    if (cur.length && b.tgl !== cur[0].tgl) tutup('debit dan kredit tidak seimbang');
+    cur.push(b);
+    var td = 0, tk = 0; cur.forEach(function (y) { td += y.debit; tk += y.kredit; });
+    if (td === tk && td > 0) {
+      var j = { ref: 'GS NO ' + cur.map(function (y) { return y.no; }).join('-'), tanggal: cur[0].tgl, opr: cur[0].opr || 'GS', keterangan: (cur[0].ket || '-').toUpperCase(),
+        baris: cur.map(function (y) { return { kode: y.kode, debit: y.debit, kredit: y.kredit, kontak: y.kontak }; }), awal: cur[0].baris };
+      j.kelompok = j.baris.some(function (y) { return peta[y.kode] && peta[y.kode].kelompok === 'ALKOHOL'; }) ? 'ALKOHOL' : 'HALAL';
+      try {
+        if (!j.tanggal) throw new Error('tanggal tidak terbaca');
+        validasiJurnal_(j, peta);
+        hasil.push(j);
+      } catch (e) { galat.push('Baris ' + cur[0].baris + ': ' + e.message); }
+      cur = [];
+    }
+  });
+  tutup('debit dan kredit tidak seimbang (baris terakhir)');
+  return { jurnal: hasil, galat: galat };
+}
+
+function sidikJurnal_(j) {
+  return [j.tanggal, j.opr, j.keterangan, j.kelompok].concat(j.baris.map(function (b) { return [b.kode, rp_(b.debit), rp_(b.kredit), b.kontak || ''].join(':'); })).join('|');
+}
+
+function sinkronGS() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(60000);
+  try {
+    ensureSetup_();
+    _cache = {};
+    var sumber = getSet_('SINKRON_SUMBER') || SINKRON_SUMBER_AWAL;
+    var peta = petaAkun_();
+    var susun = susunJurnalGS_(bacaSumberGS_(sumber), peta);
+
+    // jurnal yang sudah ada dari Google Sheet (hasil impor awal "EXCEL NO" juga dianggap milik sinkron)
+    var semua = rows_('JURNAL');
+    var milikGS = function (r) { return r.Sumber === 'SINKRON_GS' || /^EXCEL NO /.test(String(r.Ref || '')); };
+    var lama = {};
+    semua.filter(milikGS).forEach(function (r) {
+      var ref = String(r.Ref).replace(/^EXCEL NO /, 'GS NO ');
+      var g = lama[ref] = lama[ref] || { id: String(r.ID), tanggal: r.Tanggal, opr: String(r.OPR), keterangan: r.Keterangan, kelompok: r.Kelompok, baris: [], sumber: r.Sumber, dibuat: r.DibuatPada };
+      g.baris.push({ kode: String(r.Kode), debit: Number(r.Debit) || 0, kredit: Number(r.Kredit) || 0, kontak: String(r.Kontak || '') });
+    });
+
+    var waktu = sekarang_(), baru = 0, ubah = 0, tetap = 0, objs = [];
+    susun.jurnal.forEach(function (j) {
+      var l = lama[j.ref], id, dibuat = waktu;
+      if (l && l.kelompok === j.kelompok) {
+        id = l.id;
+        if (sidikJurnal_(l) === sidikJurnal_(j) && l.sumber === 'SINKRON_GS') { tetap++; dibuat = l.dibuat; } else ubah++;
+      } else {
+        id = j.kelompok === 'ALKOHOL' ? nomor_('NO_AL', 'AL-', 5) : nomor_('NO_JU', 'JU-', 5);
+        baru++;
+      }
+      if (l) delete lama[j.ref];
+      j.baris.forEach(function (b) {
+        objs.push({ ID: id, Tanggal: j.tanggal, OPR: j.opr, Keterangan: j.keterangan, Kode: b.kode, NamaAkun: peta[b.kode].nama,
+          Debit: rp_(b.debit), Kredit: rp_(b.kredit), Kontak: b.kontak || '', Kelompok: j.kelompok, Sumber: 'SINKRON_GS', Ref: j.ref, DibuatPada: dibuat });
+      });
+    });
+    var hapus = Object.keys(lama).length;
+
+    if (baru || ubah || hapus) {
+      // tulis ulang sheet JURNAL sekaligus: jurnal aplikasi (POS, manual, dll.) tetap, jurnal GS diganti versi terbaru
+      var head = SH.JURNAL;
+      var sisa = semua.filter(function (r) { return !milikGS(r); }).map(function (r) { return head.map(function (h) { return r[h] === undefined ? '' : r[h]; }); });
+      var tulis = sisa.concat(objs.map(function (o) { return head.map(function (h) { return o[h] === undefined ? '' : o[h]; }); }));
+      var sh = sheet_('JURNAL'), lamaN = sh.getLastRow() - 1;
+      if (sh.getMaxRows() < tulis.length + 1) sh.insertRowsAfter(sh.getMaxRows(), tulis.length + 1 - sh.getMaxRows());
+      (TEKS.JURNAL || []).forEach(function (kol) { var c = head.indexOf(kol) + 1; if (c > 0) sh.getRange(2, c, tulis.length || 1, 1).setNumberFormat('@'); });
+      if (tulis.length) sh.getRange(2, 1, tulis.length, head.length).setValues(tulis);
+      if (lamaN > tulis.length) sh.getRange(tulis.length + 2, 1, lamaN - tulis.length, head.length).clearContent();
+      delete _cache.JURNAL;
+    }
+
+    var pesan = 'Sinkron ' + waktu + ': ' + susun.jurnal.length + ' jurnal dari Google Sheet admin (' + baru + ' baru, ' + ubah + ' berubah, ' + hapus + ' dihapus, ' + tetap + ' tetap)' +
+      (susun.galat.length ? '; ' + susun.galat.length + ' baris dilewati' : '') + '.';
+    setSet_('SINKRON_TERAKHIR', waktu);
+    setSet_('SINKRON_HASIL', pesan);
+    setSet_('SINKRON_GALAT', susun.galat.slice(0, 30).join('\n'));
+    setSet_('SINKRON_STATUS', 'AKTIF');
+    if (baru || ubah || hapus || susun.galat.length) log_({ kode: 'SYSTEM' }, 'SINKRON_GS', { baru: baru, ubah: ubah, hapus: hapus, galat: susun.galat.slice(0, 20) });
+    return { pesan: pesan, baru: baru, ubah: ubah, hapus: hapus, tetap: tetap, galat: susun.galat };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+AKSI.sinkronSekarang = function () {
+  var h = sinkronGS();
+  return { pesan: h.pesan, galat: h.galat.slice(0, 30) };
+};
+
+AKSI.sinkronStatus = function () {
+  return { status: getSet_('SINKRON_STATUS'), terakhir: getSet_('SINKRON_TERAKHIR'), hasil: getSet_('SINKRON_HASIL'),
+    galat: String(getSet_('SINKRON_GALAT') || '').split('\n').filter(String), sumber: getSet_('SINKRON_SUMBER') || SINKRON_SUMBER_AWAL };
+};
 
 // ===== ekspor untuk pengujian di luar Apps Script (diabaikan oleh Google) =====
 if (typeof module !== 'undefined') {

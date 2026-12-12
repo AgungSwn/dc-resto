@@ -12,11 +12,13 @@ function makeSheet(name) {
     setFrozenRows: () => sh,
     appendRow: (r) => { data.push(r.slice()); return sh; },
     deleteRow: (r) => { data.splice(r - 1, 1); },
+    insertRowsAfter: (r, n) => { maxRows += n; return sh; },
     getRange: (r, c, nr, nc) => {
       nr = nr || 1; nc = nc || 1;
       const rg = {
         getValues: () => { const out = []; for (let i = 0; i < nr; i++) { const row = data[r - 1 + i] || []; const o = []; for (let j = 0; j < nc; j++) o.push(row[c - 1 + j] === undefined ? '' : row[c - 1 + j]); out.push(o); } return out; },
         setValues: (v) => { for (let i = 0; i < nr; i++) { while (data.length < r + i) data.push([]); const row = data[r - 1 + i]; for (let j = 0; j < nc; j++) row[c - 1 + j] = v[i][j]; } return rg; },
+        clearContent: () => { for (let i = 0; i < nr; i++) { const row = data[r - 1 + i]; if (row) for (let j = 0; j < nc; j++) row[c - 1 + j] = ''; } while (data.length && data[data.length - 1].every(v => v === '' || v === undefined)) data.pop(); return rg; },
         setNumberFormat: () => rg, setFontWeight: () => rg, setBackground: () => rg, setFontColor: () => rg
       };
       return rg;
@@ -78,4 +80,4 @@ function buildPage(dir) {
   return html.replace('<head>', '<head>' + shim);
 }
 
-module.exports = { createGas, buildPage };
+module.exports = { createGas, buildPage, makeSheet };

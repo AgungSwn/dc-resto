@@ -439,8 +439,17 @@ var JR = {
           '<span class="small muted">Halaman ' + r.halaman + ' dari ' + r.halamanAll + '</span><button class="btn btn-sm" onclick="JR.daftar(' + (r.halaman + 1) + ')"' + (r.halaman >= r.halamanAll ? ' disabled' : '') + '>Berikutnya →</button></div>' : '');
     }).catch(gagal);
   },
+  sinkron: function () {
+    call('sinkronSekarang', {}).then(function (r) {
+      UI.toast(r.pesan, r.galat.length > 0);
+      return call('sinkronStatus', {}, true);
+    }).then(function (st) {
+      S.boot.pengaturan.SINKRON_TERAKHIR = st.terakhir; S.boot.pengaturan.SINKRON_GALAT = st.galat.join('\n'); S.boot.pengaturan.SINKRON_STATUS = st.status;
+      App.go('jurnal');
+    }).catch(gagal);
+  },
   bisaEdit: function (j) {
-    var bisaUbah = j.sumber !== 'POS' && j.sumber !== 'POS_VOID' && (S.user.peran !== 'OPERATOR' || (j.opr === S.user.kode && String(j.dibuat).slice(0, 10) === today()));
+    var bisaUbah = j.sumber !== 'POS' && j.sumber !== 'POS_VOID' && j.sumber !== 'SINKRON_GS' && (S.user.peran !== 'OPERATOR' || (j.opr === S.user.kode && String(j.dibuat).slice(0, 10) === today()));
     return { edit: bisaUbah && can('jurnalSimpan') && j.baris.length === 2 && ['MANUAL', 'PEMBELIAN_ALKOHOL', 'PENJUALAN_HARIAN'].indexOf(j.sumber) >= 0, hapus: bisaUbah && can('jurnalHapus') };
   },
   baris: function (j) {
@@ -760,6 +769,11 @@ VIEWS.jurnal = function () {
   if (sub === 'daftar') {
     var urut = 'baru'; try { urut = localStorage.getItem('dcr_urut_jurnal') || 'baru'; } catch (e) { }
     var f = S.last.jf || { dari: awalBulan(), sampai: today(), kelompok: '', cari: '', urut: urut };
+    var ps = S.boot.pengaturan || {};
+    if (ps.SINKRON_TERAKHIR) html += '<div class="notice noprint" id="jSinkron">Masa uji paralel: transaksi dari Google Sheet admin <b>DC RESTO 2026</b> (tab JURNAL) dikirim otomatis ke sini setiap 15 menit. ' +
+      'Terakhir sinkron: <b>' + esc(ps.SINKRON_TERAKHIR) + '</b> WITA.' + (ps.SINKRON_STATUS === 'BERHENTI' ? ' <b>(sinkron otomatis dihentikan)</b>' : '') +
+      (can('sinkronSekarang') ? ' <a href="#" onclick="JR.sinkron();return false">Sinkron sekarang</a>' : '') +
+      (ps.SINKRON_GALAT ? '<div class="small" style="margin-top:6px">Baris yang dilewati: ' + esc(String(ps.SINKRON_GALAT).split('\n').slice(0, 5).join(' · ')) + '</div>' : '') + '</div>';
     html += periodeForm('j', f.dari, f.sampai, 'JR.daftar()',
       '<div class="field" style="flex:0 1 150px"><label>Kelompok</label><select id="jKel">' + opt([['', 'Semua'], ['HALAL', 'Halal (JU)'], ['ALKOHOL', 'Alkohol (AL)']], f.kelompok) + '</select></div>' +
       '<div class="field"><label>Cari keterangan / no / nominal</label><input id="jCari" value="' + esc(f.cari) + '" onkeydown="if(event.key===\'Enter\')JR.daftar()"></div>' +

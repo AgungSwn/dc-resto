@@ -22,6 +22,16 @@ Di HP, buka alamat GitHub di atas lalu pilih **Tambahkan ke layar utama**: aplik
 | **Neraca** | Aktiva vs passiva dengan penanda seimbang; Dana Hasil Alkohol (305) ditampilkan terpisah. |
 | **Pengaturan** | Profil resto, bagan akun, menu dengan foto (unggah/kamera, otomatis diperkecil; impor dari Excel), kontak, saldo awal, pengguna & PIN, log aktivitas. |
 
+### Sinkron Google Sheet admin (masa uji paralel)
+
+Selama masa uji paralel, admin tetap menginput jurnal di Google Sheet **DC RESTO 2026** (tab JURNAL, format lama).
+Fungsi `sinkronGS` menyalinnya ke Jurnal Umum aplikasi sebagai pasangan debit–kredit (sumber **SINKRON GS**):
+
+- Jalankan `pasangTriggerSinkronGS` sekali dari editor Apps Script → sinkron otomatis tiap 15 menit. `hentikanSinkronGS` untuk berhenti.
+- Google Sheet admin adalah sumber utama: baris yang diubah/dihapus di sana ikut berubah/terhapus di aplikasi; jurnal SINKRON GS tidak bisa diedit dari aplikasi.
+- Jurnal yang dibuat di aplikasi (POS, input jurnal, penjualan harian) tidak tersentuh.
+- Baris yang tidak seimbang atau akunnya tidak dikenal dilewati dan ditampilkan di Daftar jurnal; tombol **Sinkron sekarang** tersedia di sana.
+
 ### Aturan penting
 
 - **Satu transaksi = satu akun debit + satu akun kredit** (model NPDC). Jurnal halal (JU) atau alkohol (AL) ditentukan otomatis dari akun yang dipilih. Omset POS juga dicatat per pasangan: omset, service, dan PB1 terpisah.

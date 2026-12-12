@@ -16,7 +16,7 @@ Di HP, buka alamat GitHub di atas lalu pilih **Tambahkan ke layar utama**: aplik
 | Tab | Isi |
 |---|---|
 | **POS** | Grid menu, keranjang, diskon, bayar Tunai/EDC/QRIS/Transfer/Bon, struk (thermal 58 mm, WhatsApp, PDF), void, Tutup Kasir harian. Aktif setelah daftar menu diisi. |
-| **Jurnal Umum** | Daftar jurnal, Penjualan Harian (sementara sebelum POS aktif), jurnal manual, Pembelian Alkohol, Stok Opname. |
+| **Jurnal Umum** | Daftar jurnal, **Konfirmasi Omset** POS, Penjualan Harian (sementara sebelum POS aktif), jurnal manual, Pembelian Alkohol, Stok Opname. |
 | **Buku Besar** | Mutasi per akun dengan saldo berjalan, plus **Buku Pembantu**: piutang pelanggan, piutang karyawan, hutang supplier, saham per pemegang saham. |
 | **Laba Rugi** | Bagian 1 usaha halal (Pendapatan, HPP dari stok opname, Beban, Zakat Mal, Laba Bersih). Bagian 2 Perhitungan Hasil Alkohol, terpisah. |
 | **Neraca** | Aktiva vs passiva dengan penanda seimbang; Dana Hasil Alkohol (305) ditampilkan terpisah. |
@@ -24,7 +24,11 @@ Di HP, buka alamat GitHub di atas lalu pilih **Tambahkan ke layar utama**: aplik
 
 ### Aturan penting
 
-- **Penjualan otomatis masuk Jurnal Umum**: rekap harian saat Tutup Kasir (atau otomatis tengah malam), dipisah tunai (112) / non-tunai (113) / bon (130).
+- **Omset POS dikonfirmasi dulu sebelum masuk Jurnal Umum**: Tutup Kasir (atau otomatis tengah malam) hanya membuat *rekap* berstatus **Menunggu konfirmasi**, dipisah tunai (112) / non-tunai (113) / bon (130). Operator, SPV, atau Admin membuka **Jurnal Umum › Konfirmasi Omset**, menyesuaikan bila perlu, lalu menekan **Konfirmasi**; baru saat itu jurnal JU/AL tertulis.
+  - *Selisih uang fisik*: isi uang yang benar-benar ada di laci → kekurangan otomatis ke 691 Beban Lainnya, kelebihan ke 403 Pendapatan Lainnya (jurnal alkohol: ke 410).
+  - *Potongan EDC/QRIS*: isi dana yang masuk bank → potongan otomatis ke 690 Beban Administrasi (jurnal alkohol: 410).
+  - *Edit bebas*: akun, kontak, nominal, dan baris jurnal bisa diubah; jurnal harus seimbang.
+  - Void struk yang rekapnya masih menunggu cukup mengeluarkan struk dari rekap; setelah dikonfirmasi, void membuat jurnal koreksi. SPV/Admin bisa **membatalkan rekap** agar struk bisa ditutup kasir ulang.
 - **Alkohol dipisah** (pertimbangan halal–haram): jurnal halal `JU-xxxxx`, jurnal alkohol `AL-xxxxx`; akun alkohol tidak bisa dipakai di jurnal halal. Hasil alkohol terkumpul di akun **305 Dana Hasil Alkohol**, tidak masuk Laba Bersih maupun dasar zakat. Kas tetap satu, tiap mutasi bertanda kelompok.
 - **5 peran**: Kasir, Operator, Spv, Admin, Pemilik. Login dengan PIN; hak akses dicek di server.
 - **Pajak PB1 & service** sudah disiapkan (akun 220, 221), tarif awal 0%.

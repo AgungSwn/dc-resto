@@ -6,7 +6,7 @@
  * 1. Buat Google Sheet baru → Ekstensi → Apps Script.
  * 2. Tempel file Code.gs, Index.html, Css.html, Js.html.
  * 3. Jalankan fungsi setup() sekali (izinkan akses).
- * 4. Jalankan pasangTriggerTutupKasir() sekali (rekap otomatis tengah malam).
+ * 4. Jalankan pasangTriggerTutupKasir() sekali (draf rekap otomatis tengah malam, tetap perlu konfirmasi).
  * 5. Deploy → Deployment baru → Aplikasi web (Jalankan sebagai: Saya, Akses: Siapa saja).
  * Login awal: kode ADM, PIN 123456 → segera ganti PIN.
  */
@@ -34,7 +34,10 @@ var SH = {
   SALDO_AWAL: ['Kode', 'Kontak', 'Saldo'],
   PENGGUNA: ['Kode', 'Nama', 'Peran', 'PinHash', 'Aktif'],
   PENGATURAN: ['Kunci', 'Nilai'],
-  LOG: ['Waktu', 'User', 'Aksi', 'Detail']
+  LOG: ['Waktu', 'User', 'Aksi', 'Detail'],
+  // Rekap Tutup Kasir yang menunggu konfirmasi sebelum masuk Jurnal Umum
+  REKAP_KASIR: ['ID', 'Tanggal', 'Status', 'Struk', 'DataSistem', 'DataFinal', 'Jurnal', 'DibuatOleh', 'DibuatPada',
+    'DikonfirmasiOleh', 'DikonfirmasiPada', 'Catatan']
 };
 
 // Kolom yang harus disimpan sebagai teks (supaya tanggal tidak diubah otomatis oleh Sheet)
@@ -42,7 +45,8 @@ var TEKS = {
   AKUN: ['Kode'], MENU: ['ID'], MENU_FOTO: ['ID'], POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'TanggalRekap', 'KodePelanggan'],
   POS_DETAIL: ['No', 'IDMenu'], JURNAL: ['ID', 'Tanggal', 'Kode', 'Kontak', 'Ref', 'DibuatPada'],
   KONTAK: ['Kode', 'NoRek'], STOK_OPNAME: ['Tanggal'], SALDO_AWAL: ['Kode', 'Kontak'],
-  PENGGUNA: ['Kode'], PENGATURAN: ['Kunci', 'Nilai'], LOG: ['Waktu']
+  PENGGUNA: ['Kode'], PENGATURAN: ['Kunci', 'Nilai'], LOG: ['Waktu'],
+  REKAP_KASIR: ['ID', 'Tanggal', 'Struk', 'Jurnal', 'DibuatPada', 'DikonfirmasiPada']
 };
 
 var PERAN = ['KASIR', 'OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'];
@@ -53,6 +57,9 @@ var IZIN = {
   posSimpan: ['KASIR', 'SPV', 'ADMIN'],
   posVoid: ['SPV', 'ADMIN'],
   posTutupKasir: ['KASIR', 'SPV', 'ADMIN'],
+  posKonfirmasiDaftar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
+  posKonfirmasi: ['OPERATOR', 'SPV', 'ADMIN'],
+  posBatalRekap: ['SPV', 'ADMIN'],
   posDaftar: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
   posStruk: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
   jurnalSimpan: ['OPERATOR', 'SPV', 'ADMIN'],
@@ -223,7 +230,7 @@ function setup() {
 }
 
 function ensureSetup_() {
-  if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO')) setup();
+  if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO') || !sheet_('REKAP_KASIR')) setup();
 }
 
 function pasangTriggerTutupKasir() {
@@ -363,7 +370,7 @@ function api(req) {
     if (!izin || !AKSI[req.action]) return { ok: false, error: 'Aksi tidak dikenal.' };
     if (izin.indexOf(user.peran) < 0) return { ok: false, error: 'Peran ' + user.peran + ' tidak punya akses untuk aksi ini.' };
     var lock = null;
-    if (/Simpan|Hapus|Void|Tutup|Harian|Alkohol|Impor|gantiPin/.test(req.action)) {
+    if (/Simpan|Hapus|Void|Tutup|Harian|Alkohol|Impor|gantiPin|posKonfirmasi$|BatalRekap/.test(req.action)) {
       lock = LockService.getScriptLock();
       lock.waitLock(20000);
     }
@@ -393,6 +400,7 @@ AKSI.bootstrap = function (d, user) {
       return { id: String(r.ID), nama: r.Nama, kategori: r.Kategori, harga: Number(r.Harga) || 0, kelompok: r.Kelompok, aktif: r.Aktif };
     }),
     izin: Object.keys(IZIN).filter(function (k) { return IZIN[k].indexOf(user.peran) >= 0; }),
+    rekapMenunggu: rows_('REKAP_KASIR').filter(function (r) { return r.Status === 'MENUNGGU'; }).length,
     hariIni: hariIni_()
   };
 };
@@ -793,15 +801,23 @@ function strukDari_(t, detail) {
 AKSI.posDaftar = function (d) {
   var tgl = d.tanggal || hariIni_();
   var trx = rows_('POS_TRANSAKSI').filter(function (t) { return t.Tanggal === tgl; });
-  var ringkas = { jumlah: 0, total: 0, tunai: 0, nontunai: 0, bon: 0, halal: 0, alkohol: 0, belumRekap: 0 };
+  var statusRekap = {};
+  rows_('REKAP_KASIR').forEach(function (r) {
+    if (r.Status === 'DIBATALKAN') return;
+    String(r.Struk).split(',').forEach(function (no) { statusRekap[no] = r.Status; });
+  });
+  var ringkas = { jumlah: 0, total: 0, tunai: 0, nontunai: 0, bon: 0, halal: 0, alkohol: 0, belumRekap: 0, menunggu: 0 };
   var daftar = trx.map(function (t) {
     if (t.Status !== 'VOID') {
       ringkas.jumlah++; ringkas.total += Number(t.Total);
       if (t.Metode === 'TUNAI') ringkas.tunai += Number(t.Total); else if (t.Metode === 'BON') ringkas.bon += Number(t.Total); else ringkas.nontunai += Number(t.Total);
       ringkas.halal += Number(t.NetHalal); ringkas.alkohol += Number(t.NetAlkohol);
       if (!t.TanggalRekap) ringkas.belumRekap++;
+      else if (statusRekap[String(t.No)] === 'MENUNGGU') ringkas.menunggu++;
     }
-    return { no: String(t.No), jam: t.Jam, meja: t.Meja, pelanggan: String(t.KodePelanggan || ''), total: Number(t.Total), metode: t.Metode, status: t.Status, opr: String(t.OPR), rekap: t.TanggalRekap };
+    // rekap: '' (belum tutup kasir) · MENUNGGU (menunggu konfirmasi) · DIKONFIRMASI (sudah dijurnal)
+    var rekap = !t.TanggalRekap ? '' : (statusRekap[String(t.No)] || 'DIKONFIRMASI');
+    return { no: String(t.No), jam: t.Jam, meja: t.Meja, pelanggan: String(t.KodePelanggan || ''), total: Number(t.Total), metode: t.Metode, status: t.Status, opr: String(t.OPR), rekap: rekap };
   }).reverse();
   return { tanggal: tgl, daftar: daftar, ringkas: ringkas };
 };
@@ -818,22 +834,30 @@ AKSI.posVoid = function (d, user) {
   if (!t) throw new Error('Struk tidak ditemukan.');
   if (t.Status === 'VOID') throw new Error('Struk sudah di-void.');
   if (!d.alasan) throw new Error('Alasan void wajib diisi.');
-  var jurnalKoreksi = [];
-  if (t.TanggalRekap) {
-    // sudah masuk rekap → buat jurnal koreksi (kebalikan)
-    jurnalRekapStruk_([t], true).forEach(function (j) {
-      j.tanggal = hariIni_();
-      j.keterangan = 'VOID ' + t.No + ' (' + d.alasan + ')';
-      j.sumber = 'POS_VOID';
-      j.ref = String(t.No);
-      jurnalKoreksi.push(tulisJurnal_(j, user));
-    });
-  }
+  var jurnalKoreksi = [], rekapDiubah = '';
+  var rk = t.TanggalRekap ? rekapDariStruk_(String(t.No)) : null;
   t.Status = 'VOID';
   t.Catatan = (t.Catatan ? t.Catatan + ' | ' : '') + 'VOID oleh ' + user.kode + ': ' + d.alasan;
-  updateRow_('POS_TRANSAKSI', t._row, t);
-  log_(user, 'POS_VOID', { no: t.No, alasan: d.alasan, jurnal: jurnalKoreksi });
-  return { no: t.No, jurnalKoreksi: jurnalKoreksi };
+  if (rk && rk.Status === 'MENUNGGU') {
+    // rekap belum dikonfirmasi → struk cukup dikeluarkan dari rekap, belum ada jurnal yang perlu dikoreksi
+    updateRow_('POS_TRANSAKSI', t._row, t);
+    susunUlangRekap_(rk, user, 'Struk ' + t.No + ' di-void');
+    rekapDiubah = String(rk.ID);
+  } else {
+    if (t.TanggalRekap) {
+      // omset sudah dikonfirmasi & dijurnal → buat jurnal koreksi (kebalikan)
+      jurnalRekapStruk_([t], true).forEach(function (j) {
+        j.tanggal = hariIni_();
+        j.keterangan = 'VOID ' + t.No + ' (' + d.alasan + ')';
+        j.sumber = 'POS_VOID';
+        j.ref = String(t.No);
+        jurnalKoreksi.push(tulisJurnal_(j, user));
+      });
+    }
+    updateRow_('POS_TRANSAKSI', t._row, t);
+  }
+  log_(user, 'POS_VOID', { no: t.No, alasan: d.alasan, jurnal: jurnalKoreksi, rekap: rekapDiubah });
+  return { no: t.No, jurnalKoreksi: jurnalKoreksi, rekap: rekapDiubah };
 };
 
 /**
@@ -875,31 +899,142 @@ function jurnalRekapStruk_(trx, balik) {
   });
 }
 
+/**
+ * Tutup Kasir: struk yang belum direkap dijumlahkan menjadi DRAF jurnal (status MENUNGGU).
+ * Omset belum masuk Jurnal Umum sampai dikonfirmasi (posKonfirmasi) oleh Operator/SPV/Admin,
+ * karena bisa ada penyesuaian (selisih kas fisik, potongan EDC/QRIS, dll).
+ */
 function tutupKasir_(tanggal, user) {
   var trx = rows_('POS_TRANSAKSI').filter(function (t) {
     return t.Tanggal === tanggal && (t.Status === 'LUNAS' || t.Status === 'BON') && !t.TanggalRekap;
   });
-  if (!trx.length) return { tanggal: tanggal, jurnal: [], struk: 0 };
-  var ids = [];
-  var jurnal = jurnalRekapStruk_(trx, false);
+  if (!trx.length) return { tanggal: tanggal, rekap: '', jurnal: [], struk: 0 };
+  var draf = drafRekap_(trx, tanggal);
   var peta = petaAkun_();
-  jurnal.forEach(function (j) {
-    j.tanggal = tanggal;
-    j.keterangan = j.keterangan + ' ' + tglIndo_(tanggal);
-    validasiJurnal_(j, peta);
-  });
-  jurnal.forEach(function (j) { ids.push(tulisJurnal_(j, user)); });
+  draf.forEach(function (j) { validasiJurnal_(j, peta); });
+  var ada = rows_('REKAP_KASIR').filter(function (r) { return r.Tanggal === tanggal; }).length;
+  var id = 'RK-' + tanggal.replace(/-/g, '') + (ada ? '-' + (ada + 1) : '');
   var stamp = sekarang_();
+  append_('REKAP_KASIR', [{
+    ID: id, Tanggal: tanggal, Status: 'MENUNGGU', Struk: trx.map(function (t) { return String(t.No); }).join(','),
+    DataSistem: JSON.stringify(draf), DataFinal: '', Jurnal: '', DibuatOleh: user.kode, DibuatPada: stamp,
+    DikonfirmasiOleh: '', DikonfirmasiPada: '', Catatan: ''
+  }]);
   trx.forEach(function (t) { t.TanggalRekap = stamp; updateRow_('POS_TRANSAKSI', t._row, t); });
-  log_(user, 'TUTUP_KASIR', { tanggal: tanggal, jurnal: ids, struk: trx.length });
-  return { tanggal: tanggal, jurnal: ids, struk: trx.length };
+  log_(user, 'TUTUP_KASIR', { tanggal: tanggal, rekap: id, struk: trx.length });
+  return { tanggal: tanggal, rekap: id, jurnal: [], struk: trx.length };
+}
+
+/** Draf jurnal rekap untuk satu tanggal (belum ditulis ke JURNAL). */
+function drafRekap_(trx, tanggal) {
+  return jurnalRekapStruk_(trx, false).map(function (j) {
+    return { tanggal: tanggal, kelompok: j.kelompok, keterangan: j.keterangan + ' ' + tglIndo_(tanggal), baris: j.baris };
+  });
+}
+
+function rekapDariStruk_(no) {
+  return rows_('REKAP_KASIR').filter(function (r) {
+    return r.Status !== 'DIBATALKAN' && String(r.Struk).split(',').indexOf(no) >= 0;
+  })[0] || null;
+}
+
+/** Hitung ulang draf rekap dari struk yang masih berlaku (dipakai setelah ada struk di-void). */
+function susunUlangRekap_(rk, user, alasan) {
+  var nos = String(rk.Struk).split(',');
+  var trx = rows_('POS_TRANSAKSI').filter(function (t) { return nos.indexOf(String(t.No)) >= 0 && t.Status !== 'VOID'; });
+  rk.Catatan = (rk.Catatan ? rk.Catatan + ' | ' : '') + alasan;
+  if (!trx.length) {
+    rk.Status = 'DIBATALKAN';
+    rk.Catatan += ' (tidak ada struk tersisa)';
+  } else {
+    rk.Struk = trx.map(function (t) { return String(t.No); }).join(',');
+    rk.DataSistem = JSON.stringify(drafRekap_(trx, rk.Tanggal));
+  }
+  updateRow_('REKAP_KASIR', rk._row, rk);
+}
+
+function rekapKeKlien_(r) {
+  var parse = function (x) { try { return x ? JSON.parse(x) : []; } catch (e) { return []; } };
+  return {
+    id: String(r.ID), tanggal: r.Tanggal, status: r.Status, struk: String(r.Struk || '').split(',').filter(String),
+    sistem: parse(r.DataSistem), final: parse(r.DataFinal), jurnal: String(r.Jurnal || '').split(',').filter(String),
+    dibuatOleh: String(r.DibuatOleh), dibuatPada: String(r.DibuatPada), dikonfirmasiOleh: String(r.DikonfirmasiOleh || ''),
+    dikonfirmasiPada: String(r.DikonfirmasiPada || ''), catatan: r.Catatan || ''
+  };
 }
 
 AKSI.posTutupKasir = function (d, user) {
   return tutupKasir_(d.tanggal || hariIni_(), user);
 };
 
-/** Dipanggil trigger harian: rekap semua tanggal sebelum hari ini yang belum direkap. */
+AKSI.posKonfirmasiDaftar = function (d) {
+  var semua = rows_('REKAP_KASIR');
+  var menunggu = semua.filter(function (r) { return r.Status === 'MENUNGGU'; })
+    .sort(function (a, b) { return a.Tanggal < b.Tanggal ? -1 : 1; }).map(rekapKeKlien_);
+  var riwayat = semua.filter(function (r) { return r.Status !== 'MENUNGGU'; })
+    .sort(function (a, b) { return String(b.DibuatPada) < String(a.DibuatPada) ? -1 : 1; })
+    .slice(0, Number(d.batas) || 30).map(rekapKeKlien_);
+  return { menunggu: menunggu, riwayat: riwayat };
+};
+
+/**
+ * Konfirmasi rekap: jurnal final (boleh sudah disesuaikan) ditulis ke Jurnal Umum.
+ * d = { id, catatan, jurnal: [{kelompok, keterangan, baris:[{kode, debit, kredit, kontak}]}] }
+ */
+AKSI.posKonfirmasi = function (d, user) {
+  var rk = rows_('REKAP_KASIR').filter(function (r) { return String(r.ID) === String(d.id || ''); })[0];
+  if (!rk) throw new Error('Rekap tidak ditemukan.');
+  if (rk.Status !== 'MENUNGGU') throw new Error('Rekap ' + rk.ID + ' sudah ' + String(rk.Status).toLowerCase() + '.');
+  var jurnal = (d.jurnal || []).map(function (j) {
+    return {
+      tanggal: rk.Tanggal, kelompok: j.kelompok, keterangan: String(j.keterangan || '').trim().toUpperCase(),
+      sumber: 'POS', ref: String(rk.ID),
+      baris: (j.baris || []).filter(function (b) { return b.kode && (rp_(b.debit) || rp_(b.kredit)); })
+        .map(function (b) { return { kode: String(b.kode), debit: rp_(b.debit), kredit: rp_(b.kredit), kontak: b.kontak || '' }; })
+    };
+  });
+  if (!jurnal.length) throw new Error('Tidak ada jurnal untuk dikonfirmasi.');
+  var peta = petaAkun_();
+  jurnal.forEach(function (j, i) {
+    try { validasiJurnal_(j, peta); } catch (e) { throw new Error('Jurnal ' + (i + 1) + ' (' + j.keterangan + '): ' + e.message); }
+  });
+  var ids = jurnal.map(function (j) { return tulisJurnal_(j, user); });
+  var sistem = JSON.parse(rk.DataSistem || '[]');
+  var sama = JSON.stringify(sistem.map(ringkasDraf_)) === JSON.stringify(jurnal.map(ringkasDraf_));
+  rk.Status = 'DIKONFIRMASI';
+  rk.DataFinal = JSON.stringify(jurnal.map(function (j) { return { kelompok: j.kelompok, keterangan: j.keterangan, baris: j.baris }; }));
+  rk.Jurnal = ids.join(',');
+  rk.DikonfirmasiOleh = user.kode;
+  rk.DikonfirmasiPada = sekarang_();
+  var cat = String(d.catatan || '').trim();
+  rk.Catatan = [rk.Catatan, sama ? '' : 'Ada penyesuaian', cat].filter(String).join(' | ');
+  updateRow_('REKAP_KASIR', rk._row, rk);
+  log_(user, 'KONFIRMASI_OMSET', { rekap: rk.ID, jurnal: ids, disesuaikan: !sama, catatan: cat });
+  return { id: String(rk.ID), jurnal: ids, disesuaikan: !sama };
+};
+
+function ringkasDraf_(j) {
+  return [j.kelompok, j.baris.map(function (b) { return [String(b.kode), rp_(b.debit), rp_(b.kredit), b.kontak || ''].join(':'); }).sort().join(';')].join('|');
+}
+
+/** Batalkan rekap yang belum dikonfirmasi: struk kembali "belum tutup kasir" dan bisa ditutup ulang. */
+AKSI.posBatalRekap = function (d, user) {
+  var rk = rows_('REKAP_KASIR').filter(function (r) { return String(r.ID) === String(d.id || ''); })[0];
+  if (!rk) throw new Error('Rekap tidak ditemukan.');
+  if (rk.Status !== 'MENUNGGU') throw new Error('Hanya rekap yang menunggu konfirmasi yang bisa dibatalkan.');
+  if (!d.alasan) throw new Error('Alasan pembatalan wajib diisi.');
+  var nos = String(rk.Struk).split(',');
+  rows_('POS_TRANSAKSI').filter(function (t) { return nos.indexOf(String(t.No)) >= 0; }).forEach(function (t) {
+    t.TanggalRekap = ''; updateRow_('POS_TRANSAKSI', t._row, t);
+  });
+  rk.Status = 'DIBATALKAN';
+  rk.Catatan = (rk.Catatan ? rk.Catatan + ' | ' : '') + 'Dibatalkan ' + user.kode + ': ' + d.alasan;
+  updateRow_('REKAP_KASIR', rk._row, rk);
+  log_(user, 'BATAL_REKAP', { rekap: rk.ID, alasan: d.alasan });
+  return 'Rekap ' + rk.ID + ' dibatalkan. Struk bisa ditutup kasir ulang.';
+};
+
+/** Dipanggil trigger harian: buat draf rekap untuk semua tanggal sebelum hari ini yang belum direkap (tetap perlu konfirmasi). */
 function tutupKasirOtomatis() {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);

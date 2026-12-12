@@ -162,7 +162,30 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('Void sebelum rekap', (await toast(p)).includes('di-void'));
   await p.click('button:has-text("Tutup Kasir")'); await confirmModal(p, 'Tutup Kasir');
   const t2 = await toast(p);
-  ok('Tutup kasir: 2 struk direkap (void tidak ikut)', t2.includes('2 struk'), t2);
+  ok('Tutup kasir: 2 struk direkap (void tidak ikut), menunggu konfirmasi', t2.includes('2 struk') && t2.includes('menunggu konfirmasi'), t2);
+  ok('POS menampilkan pemberitahuan rekap menunggu', (await p.textContent('#view')).includes('menunggu konfirmasi'));
+
+  // Laba rugi sebelum konfirmasi: omset POS belum masuk (850+420+250 harian saja)
+  await p.click('#nav button[data-tab="lr"]'); await idle(p);
+  ok('Sebelum konfirmasi: pendapatan halal 1.520.000', (await p.textContent('#lrHasil')).includes('1.520.000'));
+
+  // Konfirmasi omset dengan penyesuaian uang fisik
+  await p.click('#nav button[data-tab="jurnal"]'); await idle(p);
+  await p.click('.subtabs button:has-text("Konfirmasi Omset")'); await idle(p);
+  ok('Rekap RK tampil di Konfirmasi Omset', (await p.textContent('#jKonf')).includes('RK-'));
+  const fisik = await p.$$('#jKonf input[id^="koF"]');
+  ok('Kolom uang fisik tersedia untuk jurnal tunai', fisik.length === 2, String(fisik.length));
+  // jurnal halal tunai (85.000 sistem) → fisik 80.000
+  const idHalal = await p.evaluate(() => { var r = S.ko[0]; var i = r.edit.findIndex(j => j.kelompok === 'HALAL' && j.baris.some(b => b.kode === '112')); return 'koF0_' + i; });
+  await p.fill('#' + idHalal, '80000'); await p.dispatchEvent('#' + idHalal, 'input');
+  await p.click('#' + idHalal + ' + button'); await p.waitForTimeout(200);
+  ok('Penyesuaian kas kurang 5.000 → akun 691', (await toast(p)).includes('691'));
+  await p.screenshot({ path: OUT + '/14_konfirmasi_omset.png', fullPage: true });
+  await p.fill('#koCat0', 'kas kurang 5.000');
+  await p.click('#jKonf button:has-text("Konfirmasi")'); await confirmModal(p, 'Konfirmasi');
+  const t3 = await toast(p);
+  ok('Konfirmasi → jurnal JU & AL dengan penyesuaian', /JU-\d+/.test(t3) && /AL-\d+/.test(t3) && t3.includes('penyesuaian'), t3);
+  ok('Riwayat rekap: dikonfirmasi', (await p.textContent('#jKonf')).includes('Dikonfirmasi'));
 
   // Laba rugi
   await p.click('#nav button[data-tab="lr"]'); await idle(p);

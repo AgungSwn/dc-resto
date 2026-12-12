@@ -1595,6 +1595,43 @@ AKSI.sinkronStatus = function () {
     galat: String(getSet_('SINKRON_GALAT') || '').split('\n').filter(String), sumber: getSet_('SINKRON_SUMBER') || SINKRON_SUMBER_AWAL };
 };
 
+// ===================== MENU DI GOOGLE SHEETS =====================
+/** Menu "Dive Center Resto" di toolbar Google Sheet RESTO DC (muncul otomatis saat sheet dibuka). */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Dive Center Resto')
+    .addItem('Sinkron sekarang dari DC RESTO 2026', 'menuSinkronSekarang')
+    .addItem('Status sinkron terakhir', 'menuStatusSinkron')
+    .addSeparator()
+    .addItem('Pasang sinkron otomatis (tiap 15 menit)', 'menuPasangSinkron')
+    .addItem('Hentikan sinkron otomatis', 'menuHentikanSinkron')
+    .addSeparator()
+    .addItem('Pasang rekap kasir otomatis (tengah malam)', 'menuPasangTutupKasir')
+    .addItem('Buka aplikasi', 'menuBukaAplikasi')
+    .addToUi();
+}
+
+function pesanMenu_(judul, isi) { SpreadsheetApp.getUi().alert(judul, isi, SpreadsheetApp.getUi().ButtonSet.OK); }
+
+function menuSinkronSekarang() {
+  var h = sinkronGS();
+  pesanMenu_('Sinkron selesai', h.pesan + (h.galat.length ? '\n\nBaris yang dilewati:\n' + h.galat.slice(0, 15).join('\n') : ''));
+}
+function menuStatusSinkron() {
+  var st = AKSI.sinkronStatus();
+  var trigger = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'sinkronGS'; });
+  pesanMenu_('Status sinkron', 'Sinkron otomatis: ' + (trigger ? 'AKTIF (tiap 15 menit)' : 'TIDAK AKTIF') +
+    '\nTerakhir: ' + (st.terakhir || 'belum pernah') + ' WITA\n' + (st.hasil || '') +
+    (st.galat.length ? '\n\nBaris yang dilewati:\n' + st.galat.slice(0, 15).join('\n') : ''));
+}
+function menuPasangSinkron() { pesanMenu_('Sinkron otomatis', pasangTriggerSinkronGS()); }
+function menuHentikanSinkron() { pesanMenu_('Sinkron otomatis', hentikanSinkronGS()); }
+function menuPasangTutupKasir() { pesanMenu_('Rekap kasir otomatis', pasangTriggerTutupKasir()); }
+function menuBukaAplikasi() {
+  var url = ScriptApp.getService().getUrl() || '';
+  var html = HtmlService.createHtmlOutput('<p style="font-family:sans-serif">' + (url ? '<a href="' + url + '" target="_blank">Buka aplikasi Dive Center Resto</a>' : 'Aplikasi belum di-deploy sebagai aplikasi web.') + '</p>').setWidth(320).setHeight(90);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Aplikasi');
+}
+
 // ===== ekspor untuk pengujian di luar Apps Script (diabaikan oleh Google) =====
 if (typeof module !== 'undefined') {
   module.exports = { hitungLabaRugi_: hitungLabaRugi_, hitungNeraca_: hitungNeraca_, hitungBukuBesar_: hitungBukuBesar_,

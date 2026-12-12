@@ -70,19 +70,20 @@ fs.mkdirSync(OUT, { recursive: true });
   const t1 = await toast(p);
   ok('Penjualan harian → 5 jurnal (JU & AL)', /JU-00001/.test(t1) && /AL-00001/.test(t1) && /AL-00002/.test(t1), t1);
 
-  // Jurnal manual: coba akun alkohol di halal (tidak muncul di pilihan)
-  await p.click('.subtabs button:has-text("Jurnal manual")'); await idle(p);
-  const opsi = await p.$$eval('#mfA0 option', os => os.map(o => o.value));
-  ok('Akun 410/151 tidak bisa dipilih di jurnal halal', !opsi.includes('410') && !opsi.includes('151') && opsi.includes('112'));
+  // Input jurnal model NPDC: 1 akun debit + 1 akun kredit + jumlah
+  await p.click('.subtabs button:has-text("Input jurnal")'); await idle(p);
   await p.fill('#mfKet', 'belanja pasar');
-  await p.selectOption('#mfA0', '141'); await p.fill('#mfD0', '300000'); await p.dispatchEvent('#mfD0', 'input');
-  await p.selectOption('#mfA1', '112'); await p.fill('#mfC1', '250000'); await p.dispatchEvent('#mfC1', 'input');
-  ok('Indikator selisih tampil', (await p.textContent('#mfBal')).includes('Selisih'));
+  await p.selectOption('#mfD', '141'); await p.selectOption('#mfK', '410');
+  ok('Pasangan akun halal + alkohol ditandai salah', (await p.textContent('#mfKel')).includes('tidak boleh'));
+  await p.fill('#mfN', '300000'); await p.dispatchEvent('#mfN', 'input');
   await p.click('#jManual button:has-text("Simpan jurnal")'); await idle(p);
-  ok('Jurnal tidak seimbang ditolak server', (await toast(p)).includes('tidak seimbang'));
-  await p.fill('#mfC1', '300000'); await p.dispatchEvent('#mfC1', 'input');
+  ok('Server menolak akun alkohol di jurnal halal', /tidak boleh|khusus alkohol/.test(await toast(p)));
+  await p.selectOption('#mfK', '112');
+  ok('Jenis jurnal otomatis: halal (JU)', (await p.textContent('#mfKel')).includes('JU'));
+  await p.screenshot({ path: OUT + '/02b_input_jurnal.png' });
   await p.click('#jManual button:has-text("Simpan jurnal")'); await idle(p);
   ok('Jurnal manual tersimpan', (await toast(p)).includes('JU-'));
+  ok('Akun tetap terpilih untuk transaksi berikutnya', (await p.inputValue('#mfD')) === '141' && (await p.inputValue('#mfKet')) === '');
 
   // Pembelian alkohol kredit ke supplier
   await p.click('.subtabs button:has-text("Pembelian Alkohol")'); await idle(p);
@@ -99,8 +100,9 @@ fs.mkdirSync(OUT, { recursive: true });
 
   // Daftar jurnal
   await p.click('.subtabs button:has-text("Daftar jurnal")'); await idle(p);
-  const nJ = await p.$$eval('.jr', x => x.length);
-  ok('Daftar jurnal berisi 7 jurnal', nJ === 7, String(nJ));
+  const nJ = await p.$$eval('#jHasil table.jtab tr', x => x.length - 1);
+  ok('Daftar jurnal: 1 baris per transaksi (7 transaksi)', nJ === 7, String(nJ));
+  ok('Kolom Debit/Kredit/Jumlah tampil', (await p.textContent('#jHasil table.jtab tr')).includes('Jumlah'));
   await p.screenshot({ path: OUT + '/03_daftar_jurnal_laptop.png', fullPage: true });
 
   // Menu
@@ -173,18 +175,17 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.click('#nav button[data-tab="jurnal"]'); await idle(p);
   await p.click('.subtabs button:has-text("Konfirmasi Omset")'); await idle(p);
   ok('Rekap RK tampil di Konfirmasi Omset', (await p.textContent('#jKonf')).includes('RK-'));
-  const fisik = await p.$$('#jKonf input[id^="koF"]');
-  ok('Kolom uang fisik tersedia untuk jurnal tunai', fisik.length === 2, String(fisik.length));
-  // jurnal halal tunai (85.000 sistem) → fisik 80.000
-  const idHalal = await p.evaluate(() => { var r = S.ko[0]; var i = r.edit.findIndex(j => j.kelompok === 'HALAL' && j.baris.some(b => b.kode === '112')); return 'koF0_' + i; });
-  await p.fill('#' + idHalal, '80000'); await p.dispatchEvent('#' + idHalal, 'input');
-  await p.click('#' + idHalal + ' + button'); await p.waitForTimeout(200);
-  ok('Penyesuaian kas kurang 5.000 → akun 691', (await toast(p)).includes('691'));
+  const fisik = await p.$$('#jKonf input[id^="koH0_"]');
+  ok('Kolom uang fisik tersedia (tunai halal & alkohol)', fisik.length === 2, String(fisik.length));
+  ok('Konfirmasi berupa pasangan debit-kredit', (await p.$$('#jKonf select[id^="koD0_"]')).length >= 3);
+  await p.fill('#koH0_HALAL_112', '80000'); await p.dispatchEvent('#koH0_HALAL_112', 'input');
+  await p.click('#koH0_HALAL_112 + button'); await p.waitForTimeout(200);
+  ok('Penyesuaian kas kurang 5.000 → baris 691 → 112', (await toast(p)).includes('691'));
   await p.screenshot({ path: OUT + '/14_konfirmasi_omset.png', fullPage: true });
   await p.fill('#koCat0', 'kas kurang 5.000');
   await p.click('#jKonf button:has-text("Konfirmasi")'); await confirmModal(p, 'Konfirmasi');
   const t3 = await toast(p);
-  ok('Konfirmasi → jurnal JU & AL dengan penyesuaian', /JU-\d+/.test(t3) && /AL-\d+/.test(t3) && t3.includes('penyesuaian'), t3);
+  ok('Konfirmasi → jurnal dengan penyesuaian', /dikonfirmasi → \d+ jurnal/.test(t3) && t3.includes('penyesuaian'), t3);
   ok('Riwayat rekap: dikonfirmasi', (await p.textContent('#jKonf')).includes('Dikonfirmasi'));
 
   // Laba rugi

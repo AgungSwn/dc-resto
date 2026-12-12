@@ -66,6 +66,7 @@ var IZIN = {
   jurnalHapus: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalDaftar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
   jurnalAmbil: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
+  jurnalPola: ['OPERATOR', 'SPV', 'ADMIN'],
   penjualanHarian: ['OPERATOR', 'SPV', 'ADMIN'],
   pembelianAlkohol: ['OPERATOR', 'SPV', 'ADMIN'],
   bukuBesar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
@@ -618,17 +619,41 @@ function cekBolehUbah_(baris, user) {
   }
 }
 
+/**
+ * Model jurnal (seperti NPDC): satu transaksi = satu akun debit + satu akun kredit + jumlah.
+ * Kelompok (JU halal / AL alkohol) ditentukan otomatis dari akun yang dipakai.
+ * p = {akunDebit, akunKredit, nominal, kontakDebit?, kontakKredit?}
+ */
+function kelompokDari_(kodeD, kodeK, peta) {
+  var kel = function (k) { var a = peta[String(k)]; return a ? a.kelompok : ''; };
+  return (kel(kodeD) === 'ALKOHOL' || kel(kodeK) === 'ALKOHOL') ? 'ALKOHOL' : 'HALAL';
+}
+
+function jurnalDariPasangan_(p, peta) {
+  var d = String(p.akunDebit || ''), k = String(p.akunKredit || ''), n = rp_(p.nominal);
+  if (!d || !k) throw new Error('Pilih akun debit dan akun kredit.');
+  if (d === k) throw new Error('Akun debit dan kredit tidak boleh sama.');
+  if (!(n > 0)) throw new Error('Jumlah harus lebih dari 0.');
+  return {
+    kelompok: kelompokDari_(d, k, peta),
+    baris: [{ kode: d, debit: n, kredit: 0, kontak: p.kontakDebit || '' }, { kode: k, debit: 0, kredit: n, kontak: p.kontakKredit || '' }]
+  };
+}
+
 AKSI.jurnalSimpan = function (d, user) {
+  var peta = petaAkun_();
+  var pas = jurnalDariPasangan_(d, peta);
   var j = {
-    tanggal: d.tanggal, keterangan: String(d.keterangan || '').trim(), kelompok: d.kelompok,
-    sumber: 'MANUAL', baris: (d.baris || []).filter(function (b) { return b.kode && (rp_(b.debit) || rp_(b.kredit)); })
+    tanggal: d.tanggal, keterangan: String(d.keterangan || '').trim().toUpperCase(), kelompok: pas.kelompok,
+    sumber: 'MANUAL', ref: String(d.kodeTx || '').trim(), baris: pas.baris
   };
   if (d.id) {
     var lama = barisJurnal_(d.id);
     cekBolehUbah_(lama, user);
-    if (lama[0].Sumber !== 'MANUAL' && lama[0].Sumber !== 'PEMBELIAN_ALKOHOL') throw new Error('Jurnal ini hanya bisa dihapus, tidak bisa diedit.');
-    if (lama[0].Kelompok !== j.kelompok) throw new Error('Kelompok jurnal tidak boleh diubah (JU/AL).');
-    validasiJurnal_(j, petaAkun_());
+    if (lama[0].Sumber !== 'MANUAL' && lama[0].Sumber !== 'PEMBELIAN_ALKOHOL' && lama[0].Sumber !== 'PENJUALAN_HARIAN') throw new Error('Jurnal ini hanya bisa dihapus, tidak bisa diedit.');
+    if (lama.length !== 2) throw new Error('Jurnal ' + d.id + ' terdiri dari ' + lama.length + ' baris, tidak bisa diedit sebagai satu pasangan debit-kredit. Hapus lalu input ulang.');
+    if (lama[0].Kelompok !== j.kelompok) throw new Error('Jurnal ' + d.id + ' adalah jurnal ' + (lama[0].Kelompok === 'ALKOHOL' ? 'alkohol (AL)' : 'halal (JU)') + '; akun yang dipilih membuatnya menjadi ' + (j.kelompok === 'ALKOHOL' ? 'alkohol' : 'halal') + '. Hapus lalu input ulang.');
+    validasiJurnal_(j, peta);
     j.id = d.id;
     j.sumber = lama[0].Sumber;
     deleteRows_('JURNAL', lama.map(function (r) { return r._row; }));
@@ -639,6 +664,25 @@ AKSI.jurnalSimpan = function (d, user) {
   var id = tulisJurnal_(j, user);
   log_(user, 'JURNAL_BARU', { id: id });
   return id;
+};
+
+/** Pasangan akun yang paling sering dipakai (untuk tombol cepat di form input). */
+AKSI.jurnalPola = function () {
+  var grup = {}, hit = {};
+  rows_('JURNAL').forEach(function (r) { (grup[r.ID] = grup[r.ID] || []).push(r); });
+  Object.keys(grup).forEach(function (id) {
+    var b = grup[id];
+    if (b.length !== 2) return;
+    var d = b.filter(function (x) { return Number(x.Debit) > 0; })[0], k = b.filter(function (x) { return Number(x.Kredit) > 0; })[0];
+    if (!d || !k) return;
+    var kunci = String(d.Kode) + '|' + String(k.Kode);
+    hit[kunci] = (hit[kunci] || 0) + 1;
+  });
+  var peta = petaAkun_();
+  return Object.keys(hit).sort(function (a, b) { return hit[b] - hit[a]; }).slice(0, 8).map(function (x) {
+    var p = x.split('|');
+    return { debit: p[0], kredit: p[1], debitNama: peta[p[0]] ? peta[p[0]].nama : p[0], kreditNama: peta[p[1]] ? peta[p[1]].nama : p[1], jumlah: hit[x] };
+  });
 };
 
 function ringkasBaris_(r) { return [r.Tanggal, r.Kode, r.Debit, r.Kredit, r.Kontak, r.Keterangan].join('|'); }
@@ -655,7 +699,7 @@ AKSI.jurnalAmbil = function (d) {
   var b = barisJurnal_(String(d.id || ''));
   if (!b.length) throw new Error('Jurnal tidak ditemukan.');
   return {
-    id: d.id, tanggal: b[0].Tanggal, keterangan: b[0].Keterangan, kelompok: b[0].Kelompok, sumber: b[0].Sumber,
+    id: d.id, tanggal: b[0].Tanggal, keterangan: b[0].Keterangan, kelompok: b[0].Kelompok, sumber: b[0].Sumber, ref: String(b[0].Ref || ''),
     baris: b.map(function (r) { return { kode: String(r.Kode), debit: Number(r.Debit) || 0, kredit: Number(r.Kredit) || 0, kontak: String(r.Kontak || '') }; })
   };
 };
@@ -677,15 +721,30 @@ AKSI.jurnalDaftar = function (d) {
     if (!grup[id]) { grup[id] = { id: id, tanggal: r.Tanggal, opr: String(r.OPR), keterangan: r.Keterangan, kelompok: r.Kelompok, sumber: r.Sumber, ref: r.Ref, dibuat: r.DibuatPada, baris: [] }; urut.push(id); }
     grup[id].baris.push({ kode: String(r.Kode), nama: r.NamaAkun, debit: Number(r.Debit) || 0, kredit: Number(r.Kredit) || 0, kontak: String(r.Kontak || '') });
   });
+  var angka = cari.replace(/[^\d]/g, '');
   var hasil = urut.map(function (id) { return grup[id]; }).filter(function (g) {
     if (d.akun && !g.baris.some(function (b) { return b.kode === d.akun; })) return false;
-    if (cari && (g.keterangan + ' ' + g.id).toLowerCase().indexOf(cari) < 0) return false;
+    if (cari) {
+      var teks = (g.keterangan + ' ' + g.id + ' ' + (g.ref || '')).toLowerCase().indexOf(cari) >= 0;
+      var nominal = angka && angka === cari.replace(/[.,\s]/g, '') && g.baris.some(function (b) { return String(b.debit || b.kredit) === angka; });
+      if (!teks && !nominal) return false;
+    }
     return true;
   });
-  hasil.sort(function (a, b) { return a.tanggal === b.tanggal ? (a.id < b.id ? 1 : -1) : (a.tanggal < b.tanggal ? 1 : -1); });
+  var lama = d.urut === 'lama';
+  hasil.sort(function (a, b) {
+    var x = a.tanggal === b.tanggal ? (a.id < b.id ? -1 : 1) : (a.tanggal < b.tanggal ? -1 : 1);
+    return lama ? x : -x;
+  });
   var total = { debit: 0, kredit: 0 };
-  hasil.forEach(function (g) { g.baris.forEach(function (b) { total.debit += b.debit; total.kredit += b.kredit; }); });
-  return { jurnal: hasil.slice(0, Number(d.batas) || 500), jumlah: hasil.length, total: total };
+  hasil.forEach(function (g) {
+    g.total = 0;
+    g.baris.forEach(function (b) { total.debit += b.debit; total.kredit += b.kredit; g.total += b.debit; });
+  });
+  var ukuran = Number(d.ukuran) || Number(d.batas) || 500;
+  var halamanAll = Math.max(1, Math.ceil(hasil.length / ukuran));
+  var halaman = Math.min(Math.max(1, Number(d.halaman) || 1), halamanAll);
+  return { jurnal: hasil.slice((halaman - 1) * ukuran, halaman * ukuran), jumlah: hasil.length, total: total, halaman: halaman, halamanAll: halamanAll };
 };
 
 // ---------- Penjualan Harian (sementara, sebelum POS aktif) ----------
@@ -882,21 +941,22 @@ function jurnalRekapStruk_(trx, balik) {
     });
   });
   var nama = { TUNAI: 'TUNAI', NONTUNAI: 'EDC/QRIS/TRANSFER', BON: 'BON' };
-  return Object.keys(grup).sort().map(function (k) {
+  var hasil = [];
+  // satu transaksi = satu pasangan debit-kredit: omset, service, dan PB1 dicatat terpisah
+  Object.keys(grup).sort().forEach(function (k) {
     var g = grup[k], alk = g.kel === 'ALKOHOL';
-    var debitAkun = g.cara === 'TUNAI' ? '112' : (g.cara === 'NONTUNAI' ? '113' : '130');
-    var pendapatan = alk ? '410' : (g.cara === 'BON' ? '402' : '401');
-    var total = g.net + g.pajak + g.serv;
-    var baris = [{ kode: debitAkun, debit: total, kontak: g.kontak }, { kode: pendapatan, kredit: g.net }];
-    if (g.serv) baris.push({ kode: '221', kredit: g.serv });
-    if (g.pajak) baris.push({ kode: '220', kredit: g.pajak });
-    if (balik) baris.forEach(function (b) { var x = b.debit || 0; b.debit = b.kredit || 0; b.kredit = x; });
-    return {
-      kelompok: g.kel, sumber: 'POS', ref: g.no.join(','),
-      keterangan: 'OMSET ' + (alk ? 'ALKOHOL ' : '') + nama[g.cara] + (g.kontak ? ' ' + g.kontak : ''),
-      baris: baris.filter(function (b) { return (b.debit || 0) + (b.kredit || 0) > 0; })
-    };
+    var kas = g.cara === 'TUNAI' ? '112' : (g.cara === 'NONTUNAI' ? '113' : '130');
+    var akhir = nama[g.cara] + (g.kontak ? ' ' + g.kontak : '');
+    [[alk ? '410' : (g.cara === 'BON' ? '402' : '401'), g.net, 'OMSET ' + (alk ? 'ALKOHOL ' : '') + akhir],
+      ['221', g.serv, 'SERVICE ' + (alk ? 'ALKOHOL ' : '') + akhir],
+      ['220', g.pajak, 'PB1 ' + (alk ? 'ALKOHOL ' : '') + akhir]].forEach(function (x) {
+      if (!x[1]) return;
+      var b = [{ kode: kas, debit: x[1], kredit: 0, kontak: g.kontak }, { kode: x[0], debit: 0, kredit: x[1], kontak: '' }];
+      if (balik) b.forEach(function (y) { var t = y.debit; y.debit = y.kredit; y.kredit = t; });
+      hasil.push({ kelompok: g.kel, sumber: 'POS', ref: g.no.join(','), keterangan: x[2], baris: b });
+    });
   });
+  return hasil;
 }
 
 /**
@@ -911,7 +971,7 @@ function tutupKasir_(tanggal, user) {
   if (!trx.length) return { tanggal: tanggal, rekap: '', jurnal: [], struk: 0 };
   var draf = drafRekap_(trx, tanggal);
   var peta = petaAkun_();
-  draf.forEach(function (j) { validasiJurnal_(j, peta); });
+  draf.forEach(function (p) { var j = jurnalDariPasangan_(p, peta); j.tanggal = tanggal; j.keterangan = p.keterangan; validasiJurnal_(j, peta); });
   var ada = rows_('REKAP_KASIR').filter(function (r) { return r.Tanggal === tanggal; }).length;
   var id = 'RK-' + tanggal.replace(/-/g, '') + (ada ? '-' + (ada + 1) : '');
   var stamp = sekarang_();
@@ -928,7 +988,9 @@ function tutupKasir_(tanggal, user) {
 /** Draf jurnal rekap untuk satu tanggal (belum ditulis ke JURNAL). */
 function drafRekap_(trx, tanggal) {
   return jurnalRekapStruk_(trx, false).map(function (j) {
-    return { tanggal: tanggal, kelompok: j.kelompok, keterangan: j.keterangan + ' ' + tglIndo_(tanggal), baris: j.baris };
+    var d = j.baris[0], k = j.baris[1];
+    return { kelompok: j.kelompok, keterangan: j.keterangan + ' ' + tglIndo_(tanggal), akunDebit: d.kode, akunKredit: k.kode,
+      nominal: d.debit, kontakDebit: d.kontak || '', kontakKredit: k.kontak || '' };
   });
 }
 
@@ -978,31 +1040,33 @@ AKSI.posKonfirmasiDaftar = function (d) {
 };
 
 /**
- * Konfirmasi rekap: jurnal final (boleh sudah disesuaikan) ditulis ke Jurnal Umum.
- * d = { id, catatan, jurnal: [{kelompok, keterangan, baris:[{kode, debit, kredit, kontak}]}] }
+ * Konfirmasi rekap: pasangan final (boleh sudah disesuaikan) ditulis ke Jurnal Umum.
+ * d = { id, catatan, jurnal: [{keterangan, akunDebit, akunKredit, nominal, kontakDebit, kontakKredit}] }
  */
 AKSI.posKonfirmasi = function (d, user) {
   var rk = rows_('REKAP_KASIR').filter(function (r) { return String(r.ID) === String(d.id || ''); })[0];
   if (!rk) throw new Error('Rekap tidak ditemukan.');
   if (rk.Status !== 'MENUNGGU') throw new Error('Rekap ' + rk.ID + ' sudah ' + String(rk.Status).toLowerCase() + '.');
-  var jurnal = (d.jurnal || []).map(function (j) {
-    return {
-      tanggal: rk.Tanggal, kelompok: j.kelompok, keterangan: String(j.keterangan || '').trim().toUpperCase(),
-      sumber: 'POS', ref: String(rk.ID),
-      baris: (j.baris || []).filter(function (b) { return b.kode && (rp_(b.debit) || rp_(b.kredit)); })
-        .map(function (b) { return { kode: String(b.kode), debit: rp_(b.debit), kredit: rp_(b.kredit), kontak: b.kontak || '' }; })
-    };
-  });
-  if (!jurnal.length) throw new Error('Tidak ada jurnal untuk dikonfirmasi.');
   var peta = petaAkun_();
-  jurnal.forEach(function (j, i) {
-    try { validasiJurnal_(j, peta); } catch (e) { throw new Error('Jurnal ' + (i + 1) + ' (' + j.keterangan + '): ' + e.message); }
+  var pasangan = (d.jurnal || []).filter(function (p) { return p.akunDebit || p.akunKredit || rp_(p.nominal); });
+  if (!pasangan.length) throw new Error('Tidak ada jurnal untuk dikonfirmasi.');
+  var jurnal = pasangan.map(function (p, i) {
+    var ket = String(p.keterangan || '').trim().toUpperCase();
+    try {
+      var j = jurnalDariPasangan_(p, peta);
+      j.tanggal = rk.Tanggal; j.keterangan = ket; j.sumber = 'POS'; j.ref = String(rk.ID);
+      validasiJurnal_(j, peta);
+      return j;
+    } catch (e) { throw new Error('Baris ' + (i + 1) + ' (' + (ket || 'tanpa keterangan') + '): ' + e.message); }
   });
   var ids = jurnal.map(function (j) { return tulisJurnal_(j, user); });
   var sistem = JSON.parse(rk.DataSistem || '[]');
-  var sama = JSON.stringify(sistem.map(ringkasDraf_)) === JSON.stringify(jurnal.map(ringkasDraf_));
+  var sama = JSON.stringify(sistem.map(ringkasDraf_).sort()) === JSON.stringify(pasangan.map(ringkasDraf_).sort());
   rk.Status = 'DIKONFIRMASI';
-  rk.DataFinal = JSON.stringify(jurnal.map(function (j) { return { kelompok: j.kelompok, keterangan: j.keterangan, baris: j.baris }; }));
+  rk.DataFinal = JSON.stringify(pasangan.map(function (p) {
+    return { keterangan: String(p.keterangan || '').trim().toUpperCase(), akunDebit: String(p.akunDebit), akunKredit: String(p.akunKredit),
+      nominal: rp_(p.nominal), kontakDebit: p.kontakDebit || '', kontakKredit: p.kontakKredit || '' };
+  }));
   rk.Jurnal = ids.join(',');
   rk.DikonfirmasiOleh = user.kode;
   rk.DikonfirmasiPada = sekarang_();
@@ -1013,8 +1077,8 @@ AKSI.posKonfirmasi = function (d, user) {
   return { id: String(rk.ID), jurnal: ids, disesuaikan: !sama };
 };
 
-function ringkasDraf_(j) {
-  return [j.kelompok, j.baris.map(function (b) { return [String(b.kode), rp_(b.debit), rp_(b.kredit), b.kontak || ''].join(':'); }).sort().join(';')].join('|');
+function ringkasDraf_(p) {
+  return [String(p.akunDebit), String(p.akunKredit), rp_(p.nominal), p.kontakDebit || '', p.kontakKredit || ''].join(':');
 }
 
 /** Batalkan rekap yang belum dikonfirmasi: struk kembali "belum tutup kasir" dan bisa ditutup ulang. */
@@ -1358,5 +1422,5 @@ function petaAkunCtx_(ctx) { var m = {}; ctx.akun.forEach(function (a) { m[a.kod
 if (typeof module !== 'undefined') {
   module.exports = { hitungLabaRugi_: hitungLabaRugi_, hitungNeraca_: hitungNeraca_, hitungBukuBesar_: hitungBukuBesar_,
     hitungBukuPembantu_: hitungBukuPembantu_, jurnalRekapStruk_: jurnalRekapStruk_, hitungStruk_: hitungStruk_,
-    validasiJurnal_: validasiJurnal_, COA: COA, posDari_: posDari_, setGetSet: function (f) { getSet_ = f; } };
+    validasiJurnal_: validasiJurnal_, jurnalDariPasangan_: jurnalDariPasangan_, COA: COA, posDari_: posDari_, setGetSet: function (f) { getSet_ = f; } };
 }

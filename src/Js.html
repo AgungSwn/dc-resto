@@ -425,26 +425,38 @@ var JR = {
       .map(function (a) { return [a.kode, a.kode + ' · ' + a.nama]; });
   },
   kontakOpts: function () { return [['', '—']].concat(S.boot.kontak.filter(function (k) { return k.aktif === 'YA'; }).map(function (k) { return [k.kode, k.kode + ' · ' + k.nama]; })); },
-  daftar: function () {
-    S.last.jf = { dari: val('jDari'), sampai: val('jSampai'), kelompok: val('jKel'), cari: val('jCari') };
+  /* ---- daftar jurnal: satu baris per transaksi (model NPDC) ---- */
+  daftar: function (hal) {
+    S.last.jf = { dari: val('jDari'), sampai: val('jSampai'), kelompok: val('jKel'), cari: val('jCari'), urut: val('jUrut') || 'baru', halaman: hal || 1, ukuran: 50 };
+    try { localStorage.setItem('dcr_urut_jurnal', S.last.jf.urut); } catch (e) { }
     call('jurnalDaftar', S.last.jf).then(function (r) {
-      $('jHasil').innerHTML = '<div class="card-head"><span class="muted">' + r.jumlah + ' jurnal · Debit ' + rp(r.total.debit) + ' · Kredit ' + rp(r.total.kredit) + '</span>' +
-        '<button class="btn btn-sm noprint" onclick="JR.csv()">' + IC.dl + ' Excel</button></div>' +
-        (r.jurnal.length ? r.jurnal.map(JR.kartu).join('') : '<div class="empty">Tidak ada jurnal di periode ini.</div>');
       S.last.jurnal = r.jurnal;
+      $('jHasil').innerHTML = '<div class="card-head"><span class="muted">' + nf(r.jumlah) + ' transaksi · Debit ' + rp(r.total.debit) + ' · Kredit ' + rp(r.total.kredit) + '</span>' +
+        '<button class="btn btn-sm noprint" onclick="JR.csv()">' + IC.dl + ' Excel</button></div>' +
+        (r.jurnal.length ? '<div class="tbl-wrap"><table class="jtab"><tr><th>Tanggal</th><th>OPR</th><th>Keterangan</th><th>Debit</th><th>Kredit</th><th class="num">Jumlah</th><th class="noprint">Aksi</th></tr>' +
+          r.jurnal.map(JR.baris).join('') + '</table></div>' : '<div class="empty">Tidak ada jurnal di periode ini.</div>') +
+        (r.halamanAll > 1 ? '<div class="row noprint" style="justify-content:space-between;margin-top:12px"><button class="btn btn-sm" onclick="JR.daftar(' + (r.halaman - 1) + ')"' + (r.halaman <= 1 ? ' disabled' : '') + '>← Sebelumnya</button>' +
+          '<span class="small muted">Halaman ' + r.halaman + ' dari ' + r.halamanAll + '</span><button class="btn btn-sm" onclick="JR.daftar(' + (r.halaman + 1) + ')"' + (r.halaman >= r.halamanAll ? ' disabled' : '') + '>Berikutnya →</button></div>' : '');
     }).catch(gagal);
   },
-  kartu: function (j) {
+  bisaEdit: function (j) {
     var bisaUbah = j.sumber !== 'POS' && j.sumber !== 'POS_VOID' && (S.user.peran !== 'OPERATOR' || (j.opr === S.user.kode && String(j.dibuat).slice(0, 10) === today()));
-    var edit = bisaUbah && can('jurnalSimpan') && (j.sumber === 'MANUAL' || j.sumber === 'PEMBELIAN_ALKOHOL');
-    var hapus = bisaUbah && can('jurnalHapus');
-    return '<div class="jr"><div class="jr-head"><span class="jr-id">' + esc(j.id) + '</span>' + kelBadge(j.kelompok) + '<span class="small muted">' + tglID(j.tanggal) + ' · ' + esc(j.opr) + ' · ' + esc(j.sumber.replace('_', ' ')) + '</span>' +
-      '<span class="jr-ket">' + esc(j.keterangan) + '</span><span class="jr-act noprint">' +
-      (edit ? '<button class="btn btn-sm" onclick="JR.edit(\'' + esc(j.id) + '\')">Edit</button>' : '') +
-      (hapus ? '<button class="btn btn-sm btn-danger" onclick="JR.hapus(\'' + esc(j.id) + '\')">Hapus</button>' : '') + '</span></div>' +
-      '<div class="tbl-wrap"><table>' + j.baris.map(function (b) {
-        return '<tr><td style="width:60px">' + esc(b.kode) + '</td><td>' + esc(b.nama) + (b.kontak ? ' <span class="small muted">(' + esc(b.kontak) + ')</span>' : '') + '</td><td class="num">' + (b.debit ? nf(b.debit) : '') + '</td><td class="num">' + (b.kredit ? nf(b.kredit) : '') + '</td></tr>';
-      }).join('') + '</table></div></div>';
+    return { edit: bisaUbah && can('jurnalSimpan') && j.baris.length === 2 && ['MANUAL', 'PEMBELIAN_ALKOHOL', 'PENJUALAN_HARIAN'].indexOf(j.sumber) >= 0, hapus: bisaUbah && can('jurnalHapus') };
+  },
+  baris: function (j) {
+    var b = JR.bisaEdit(j);
+    var akun = function (sisi) {
+      return j.baris.filter(function (x) { return sisi === 'D' ? x.debit : x.kredit; }).map(function (x) {
+        return '<div class="akr"><span class="akk">' + esc(x.kode) + '</span> ' + esc(x.nama) + (x.kontak ? ' <span class="small muted">(' + esc(x.kontak) + ')</span>' : '') +
+          (j.baris.length > 2 ? ' <span class="small muted">' + nf(sisi === 'D' ? x.debit : x.kredit) + '</span>' : '') + '</div>';
+      }).join('');
+    };
+    return '<tr' + (j.kelompok === 'ALKOHOL' ? ' class="alk"' : '') + '><td style="white-space:nowrap">' + tglID(j.tanggal) + '<div class="small muted">' + esc(j.id) + '</div></td>' +
+      '<td>' + esc(j.opr) + '<div class="small muted">' + esc(j.sumber.replace('_', ' ')) + '</div></td>' +
+      '<td>' + esc(j.keterangan) + (j.kelompok === 'ALKOHOL' ? ' ' + kelBadge('ALKOHOL') : '') + (j.ref ? '<div class="small muted">' + esc(j.ref) + '</div>' : '') + '</td>' +
+      '<td>' + akun('D') + '</td><td>' + akun('K') + '</td><td class="num">' + nf(j.total) + '</td>' +
+      '<td class="noprint" style="white-space:nowrap">' + (b.edit ? '<button class="btn btn-sm" onclick="JR.edit(\'' + esc(j.id) + '\')">Edit</button> ' : '') +
+      (b.hapus ? '<button class="btn btn-sm btn-danger" onclick="JR.hapus(\'' + esc(j.id) + '\')">Hapus</button>' : '') + '</td></tr>';
   },
   csv: function () {
     var rows = [['ID', 'Tanggal', 'OPR', 'Kelompok', 'Sumber', 'Keterangan', 'Kode', 'Nama Akun', 'Kontak', 'Debit', 'Kredit']];
@@ -453,54 +465,75 @@ var JR = {
   },
   hapus: function (id) {
     UI.confirm('Hapus ' + id, 'Jurnal ini akan dihapus permanen dan tercatat di log.', 'Hapus', function () {
-      call('jurnalHapus', { id: id }).then(function (m) { UI.toast(m); JR.daftar(); }).catch(gagal);
+      call('jurnalHapus', { id: id }).then(function (m) { UI.toast(m); JR.daftar(S.last.jf && S.last.jf.halaman); }).catch(gagal);
     });
   },
   edit: function (id) {
     call('jurnalAmbil', { id: id }).then(function (j) {
-      if (j.sumber === 'PEMBELIAN_ALKOHOL') j.kelompok = 'ALKOHOL';
-      S.jForm = j; S.sub.jurnal = 'manual'; App.go('jurnal');
+      if (j.baris.length !== 2) return UI.toast('Jurnal ' + id + ' terdiri dari ' + j.baris.length + ' baris, tidak bisa diedit. Hapus lalu input ulang.', true);
+      var d = j.baris.filter(function (b) { return b.debit; })[0], k = j.baris.filter(function (b) { return b.kredit; })[0];
+      S.jForm = { id: j.id, tanggal: j.tanggal, keterangan: j.keterangan, akunDebit: d.kode, akunKredit: k.kode, nominal: d.debit, kontakDebit: d.kontak, kontakKredit: k.kontak, kodeTx: j.ref || '' };
+      S.sub.jurnal = 'manual'; App.go('jurnal');
     }).catch(gagal);
   },
-  /* ---- form jurnal manual ---- */
-  formBaru: function () { return { id: '', tanggal: today(), keterangan: '', kelompok: 'HALAL', baris: [{ kode: '', debit: 0, kredit: 0, kontak: '' }, { kode: '', debit: 0, kredit: 0, kontak: '' }] }; },
+  /* ---- input jurnal: 1 akun debit + 1 akun kredit + jumlah (model NPDC) ---- */
+  PEMBANTU: ['130', '138', '211', '300', '302'],
+  formBaru: function () { return { id: '', tanggal: today(), keterangan: '', akunDebit: '', akunKredit: '', nominal: 0, kontakDebit: '', kontakKredit: '', kodeTx: '' }; },
+  semuaAkun: function () { return S.boot.akun.filter(function (a) { return a.aktif === 'YA'; }).map(function (a) { return [a.kode, a.kode + ' · ' + a.nama + (a.kelompok === 'ALKOHOL' ? ' (alkohol)' : '')]; }); },
   renderManual: function () {
     var f = S.jForm || (S.jForm = JR.formBaru());
-    var ak = JR.akunOpts(f.kelompok), ko = JR.kontakOpts();
+    var ak = JR.semuaAkun(), ko = JR.kontakOpts();
     $('jManual').innerHTML =
       (f.id ? '<div class="notice">Mengedit <b>' + esc(f.id) + '</b>. <a href="#" onclick="S.jForm=null;JR.renderManual();return false">Batal edit</a></div>' : '') +
-      '<div class="row"><div class="field" style="flex:0 1 180px"><label>Tanggal</label><input type="date" id="mfTgl" value="' + esc(f.tanggal) + '"></div>' +
-      '<div class="field" style="flex:0 1 auto"><label>Kelompok</label><div class="seg">' + ['HALAL', 'ALKOHOL'].map(function (k) {
-        return '<button class="' + (f.kelompok === k ? 'on' : '') + '"' + (f.id ? ' disabled' : '') + ' onclick="JR.sync();S.jForm.kelompok=\'' + k + '\';JR.renderManual()">' + (k === 'HALAL' ? 'Usaha halal (JU)' : 'Alkohol (AL)') + '</button>';
-      }).join('') + '</div></div>' +
-      '<div class="field"><label>Keterangan</label><input id="mfKet" value="' + esc(f.keterangan) + '" placeholder="mis. BELANJA PASAR"></div></div>' +
-      '<div class="tbl-wrap" style="margin-top:14px"><table><tr><th style="min-width:220px">Akun</th><th style="min-width:160px">Kontak (opsional)</th><th class="num" style="min-width:130px">Debit</th><th class="num" style="min-width:130px">Kredit</th><th></th></tr>' +
-      f.baris.map(function (b, i) {
-        return '<tr><td><select id="mfA' + i + '"><option value="">— pilih akun —</option>' + opt(ak, b.kode) + '</select></td><td><select id="mfK' + i + '">' + opt(ko, b.kontak) + '</select></td>' +
-          '<td>' + moneyInput('mfD' + i, b.debit).replace('oninput="', 'oninput="JR.tot();') + '</td><td>' + moneyInput('mfC' + i, b.kredit).replace('oninput="', 'oninput="JR.tot();') + '</td>' +
-          '<td>' + (f.baris.length > 2 ? '<button class="icon-btn" aria-label="Hapus baris" onclick="JR.sync();S.jForm.baris.splice(' + i + ',1);JR.renderManual()">✕</button>' : '') + '</td></tr>';
-      }).join('') + '<tr class="sum"><td colspan="2"><button class="btn btn-sm" onclick="JR.sync();S.jForm.baris.push({kode:\'\',debit:0,kredit:0,kontak:\'\'});JR.renderManual()">' + IC.plus + ' Baris</button></td><td class="num" id="mfTD"></td><td class="num" id="mfTK"></td><td></td></tr></table></div>' +
-      '<p id="mfBal" class="small" style="margin:10px 0"></p>' +
-      '<div class="row"><button class="btn btn-primary" onclick="JR.simpanManual()">' + (f.id ? 'Simpan perubahan' : 'Simpan jurnal') + '</button></div>';
-    JR.tot();
+      '<p class="muted small" style="margin-top:0">Satu transaksi = satu akun debit + satu akun kredit. Jurnal halal (JU) atau alkohol (AL) ditentukan otomatis dari akun yang dipilih.</p>' +
+      '<div class="grid2"><div class="field"><label>Tanggal</label><input type="date" id="mfTgl" value="' + esc(f.tanggal) + '"></div>' +
+      '<div class="field"><label>Kode TX (opsional)</label><input id="mfTx" maxlength="30" value="' + esc(f.kodeTx) + '"></div></div>' +
+      '<div class="field" style="margin-top:12px"><label>Keterangan</label><input id="mfKet" maxlength="200" value="' + esc(f.keterangan) + '" placeholder="mis. BELANJA PASAR" autocomplete="off"></div>' +
+      '<div id="mfPola" class="chips noprint" style="margin-top:10px"></div>' +
+      '<div class="grid2" style="margin-top:12px"><div class="field"><label>Akun Debit</label><select id="mfD" onchange="JR.cekKel()"><option value="">— pilih akun —</option>' + opt(ak, f.akunDebit) + '</select>' +
+      '<div id="mfKDw" style="margin-top:6px"><select id="mfKD">' + opt(ko, f.kontakDebit) + '</select></div></div>' +
+      '<div class="field"><label>Akun Kredit</label><select id="mfK" onchange="JR.cekKel()"><option value="">— pilih akun —</option>' + opt(ak, f.akunKredit) + '</select>' +
+      '<div id="mfKKw" style="margin-top:6px"><select id="mfKK">' + opt(ko, f.kontakKredit) + '</select></div></div></div>' +
+      '<div class="grid2" style="margin-top:12px"><div class="field"><label>Jumlah (Rp)</label>' + moneyInput('mfN', f.nominal) + '</div>' +
+      '<div class="field"><label>Jenis jurnal</label><div id="mfKel" style="min-height:40px;display:flex;align-items:center"></div></div></div>' +
+      '<div class="row" style="margin-top:16px"><button class="btn" onclick="S.jForm=null;JR.renderManual()">Kosongkan</button><button class="btn btn-primary" onclick="JR.simpanManual()">' + (f.id ? 'Simpan perubahan' : 'Simpan jurnal') + '</button></div>' +
+      (S.jRecent && S.jRecent.length ? '<div style="margin-top:16px"><h3 style="font-size:14px;margin:0 0 6px">Baru disimpan di sesi ini</h3>' + S.jRecent.join('') + '</div>' : '');
+    JR.cekKel();
+    if (!f.id) JR.muatPola();
   },
-  sync: function () {
-    var f = S.jForm; if (!f || !$('mfTgl')) return;
-    f.tanggal = val('mfTgl'); f.keterangan = val('mfKet');
-    f.baris = f.baris.map(function (b, i) { return { kode: val('mfA' + i), kontak: val('mfK' + i), debit: num(val('mfD' + i)), kredit: num(val('mfC' + i)) }; });
+  muatPola: function () {
+    var isi = function (p) {
+      S.pola = p;
+      if ($('mfPola')) $('mfPola').innerHTML = p.length ? '<span class="small muted" style="width:100%">Pasangan akun yang sering dipakai:</span>' + p.map(function (x, i) {
+        return '<button onclick="JR.pakaiPola(' + i + ')">' + esc(x.debitNama) + ' → ' + esc(x.kreditNama) + '</button>';
+      }).join('') : '';
+    };
+    if (S.pola) return isi(S.pola);
+    call('jurnalPola', {}, true).then(isi).catch(function () { });
   },
-  tot: function () {
-    if (!$('mfTD')) return;
-    var td = 0, tk = 0;
-    S.jForm.baris.forEach(function (b, i) { td += num(val('mfD' + i)); tk += num(val('mfC' + i)); });
-    $('mfTD').textContent = nf(td); $('mfTK').textContent = nf(tk);
-    $('mfBal').innerHTML = td === tk && td > 0 ? '<span class="badge b-ok">Seimbang</span>' : '<span class="badge b-bad">Selisih ' + nf(td - tk) + '</span>';
+  pakaiPola: function (i) { var p = S.pola[i]; $('mfD').value = p.debit; $('mfK').value = p.kredit; JR.cekKel(); $('mfN').focus(); },
+  cekKel: function () {
+    var peta = {}; S.boot.akun.forEach(function (a) { peta[a.kode] = a; });
+    var d = val('mfD'), k = val('mfK');
+    $('mfKDw').hidden = JR.PEMBANTU.indexOf(d) < 0; $('mfKKw').hidden = JR.PEMBANTU.indexOf(k) < 0;
+    var kel = [d, k].map(function (x) { return peta[x] ? peta[x].kelompok : ''; });
+    var alk = kel.indexOf('ALKOHOL') >= 0, hal = kel.indexOf('HALAL') >= 0;
+    $('mfKel').innerHTML = !d || !k ? '<span class="small muted">Pilih akun debit dan kredit</span>' :
+      d === k ? '<span class="badge b-bad">Akun debit dan kredit sama</span>' :
+      alk && hal ? '<span class="badge b-bad">Akun alkohol tidak boleh dipasangkan dengan akun halal</span>' :
+      alk ? '<span class="badge b-alk">Jurnal alkohol (AL)</span>' : '<span class="badge b-halal">Jurnal halal (JU)</span>';
   },
   simpanManual: function () {
-    JR.sync();
     var f = S.jForm;
-    call('jurnalSimpan', { id: f.id, tanggal: f.tanggal, keterangan: f.keterangan.toUpperCase(), kelompok: f.kelompok, baris: f.baris }).then(function (id) {
-      UI.toast('Jurnal ' + id + ' tersimpan.'); S.jForm = null; JR.renderManual();
+    var d = { id: f.id, tanggal: val('mfTgl'), keterangan: val('mfKet'), akunDebit: val('mfD'), akunKredit: val('mfK'), nominal: num(val('mfN')),
+      kontakDebit: $('mfKDw').hidden ? '' : val('mfKD'), kontakKredit: $('mfKKw').hidden ? '' : val('mfKK'), kodeTx: val('mfTx') };
+    call('jurnalSimpan', d).then(function (id) {
+      UI.toast('Jurnal ' + id + ' tersimpan.');
+      S.jRecent = ['<div class="small" style="padding:5px 0;border-bottom:1px dashed var(--line)"><b>' + esc(id) + '</b> · ' + tglID(d.tanggal) + ' · ' + esc(d.keterangan.toUpperCase()) + ' · ' + rp(d.nominal) + '</div>'].concat(S.jRecent || []).slice(0, 6);
+      S.pola = null;
+      // seperti NPDC: tanggal & akun tetap, keterangan & jumlah dikosongkan untuk transaksi berikutnya
+      S.jForm = f.id ? null : { id: '', tanggal: d.tanggal, keterangan: '', akunDebit: d.akunDebit, akunKredit: d.akunKredit, nominal: 0, kontakDebit: d.kontakDebit, kontakKredit: d.kontakKredit, kodeTx: '' };
+      JR.renderManual(); if ($('mfKet')) $('mfKet').focus();
     }).catch(gagal);
   },
   /* ---- penjualan harian ---- */
@@ -596,35 +629,48 @@ var JR = {
 };
 
 /* ---------------- KONFIRMASI OMSET POS ----------------
-   Tutup Kasir membuat draf rekap (status MENUNGGU). Di sini Operator/SPV/Admin
-   menyesuaikan (selisih kas fisik, potongan EDC/QRIS, atau edit bebas) lalu
-   mengonfirmasi; baru setelah itu jurnal JU/AL tertulis ke Jurnal Umum. */
+   Tutup Kasir membuat draf rekap (status MENUNGGU) berupa pasangan debit–kredit.
+   Di sini Operator/SPV/Admin menyesuaikan (selisih kas fisik, potongan EDC/QRIS,
+   atau edit bebas) lalu mengonfirmasi; baru setelah itu jurnal tertulis ke Jurnal Umum. */
 var KO = {
-  // akun lawan default penyesuaian (jurnal alkohol tidak boleh memakai akun halal → pakai 410)
+  // akun lawan penyesuaian (jurnal alkohol tidak boleh memakai akun halal → pakai 410)
   AKUN: { HALAL: { kurang: '691', lebih: '403', mdr: '690' }, ALKOHOL: { kurang: '410', lebih: '410', mdr: '410' } },
+  peta: function () { var m = {}; S.boot.akun.forEach(function (a) { m[a.kode] = a; }); return m; },
+  kel: function (p) { var m = KO.peta(); return [p.akunDebit, p.akunKredit].some(function (k) { return m[k] && m[k].kelompok === 'ALKOHOL'; }) ? 'ALKOHOL' : 'HALAL'; },
   muat: function () {
     call('posKonfirmasiDaftar', {}).then(function (r) {
-      S.ko = r.menunggu.map(function (rk) {
-        rk.edit = rk.sistem.map(function (j) {
-          return { kelompok: j.kelompok, keterangan: j.keterangan, baris: j.baris.map(function (b) { return { kode: String(b.kode), debit: b.debit || 0, kredit: b.kredit || 0, kontak: b.kontak || '' }; }) };
-        });
-        return rk;
-      });
+      S.ko = r.menunggu.map(function (rk) { rk.edit = rk.sistem.map(function (p) { return JSON.parse(JSON.stringify(p)); }); return rk; });
       S.koRiwayat = r.riwayat;
       S.boot.rekapMenunggu = r.menunggu.length;
       KO.render();
     }).catch(gagal);
   },
+  /* total sistem per kelompok untuk akun kas (112) dan bank (113) */
+  sistemKas: function (rk) {
+    var t = {};
+    rk.sistem.forEach(function (p) { if (p.akunDebit === '112' || p.akunDebit === '113') { var k = p.kelompok + '|' + p.akunDebit; t[k] = (t[k] || 0) + Number(p.nominal); } });
+    return t;
+  },
   render: function () {
     var bisa = can('posKonfirmasi');
-    var html = '<div class="card"><p class="muted small" style="margin:0">Omset POS dari <b>Tutup Kasir</b> belum masuk Jurnal Umum. Periksa tiap rekap, sesuaikan bila perlu ' +
-      '(selisih uang fisik, potongan EDC/QRIS, atau ubah baris jurnal), lalu <b>Konfirmasi</b>. Setelah dikonfirmasi, jurnal tidak bisa diedit; koreksi lewat void struk atau jurnal manual.</p></div>';
+    var html = '<div class="card"><p class="muted small" style="margin:0">Omset POS dari <b>Tutup Kasir</b> belum masuk Jurnal Umum. Satu baris = satu transaksi (akun debit, akun kredit, jumlah). ' +
+      'Sesuaikan bila perlu (uang fisik, dana masuk bank, atau ubah/tambah baris), lalu <b>Konfirmasi</b>. Setelah dikonfirmasi, koreksi lewat void struk atau jurnal manual.</p></div>';
     if (!S.ko.length) html += '<div class="card"><div class="empty">Tidak ada rekap yang menunggu konfirmasi.</div></div>';
     html += S.ko.map(function (rk, r) {
+      var kas = KO.sistemKas(rk), bantu = '';
+      Object.keys(kas).sort().forEach(function (key) {
+        var p = key.split('|'), alk = p[0] === 'ALKOHOL', tunai = p[1] === '112', id = 'koH' + r + '_' + key.replace('|', '_');
+        bantu += '<div class="field" style="flex:1 1 230px"><label>' + (tunai ? 'Uang fisik tunai' : 'Dana masuk bank') + (alk ? ' (alkohol)' : ' (halal)') + ' · sistem ' + nf(kas[key]) + '</label>' +
+          '<div class="row" style="gap:6px;flex-wrap:nowrap">' + moneyInput(id, rk.nyata && rk.nyata[key]) + '<button class="btn btn-sm" onclick="KO.terapkan(' + r + ',\'' + key + '\')">Terapkan</button></div></div>';
+      });
       return '<div class="card" id="ko' + r + '"><div class="card-head"><h3 style="margin:0">' + esc(rk.id) + ' · ' + tglID(rk.tanggal) + '</h3>' +
         '<span class="small muted">' + rk.struk.length + ' struk · tutup kasir oleh ' + esc(rk.dibuatOleh) + ' · ' + esc(rk.dibuatPada) + '</span></div>' +
         (rk.catatan ? '<div class="notice">' + esc(rk.catatan) + '</div>' : '') +
-        rk.edit.map(function (j, i) { return KO.kartu(r, i, j, rk.sistem[i], bisa); }).join('') +
+        (bisa && bantu ? '<div class="row" style="gap:12px;margin-bottom:12px">' + bantu + '</div>' : '') +
+        '<div class="tbl-wrap"><table class="jtab"><tr><th style="min-width:220px">Keterangan</th><th style="min-width:200px">Debit</th><th style="min-width:200px">Kredit</th><th class="num" style="min-width:130px">Jumlah</th><th></th></tr>' +
+        rk.edit.map(function (p, i) { return KO.baris(r, i, p, bisa); }).join('') +
+        '<tr class="sum"><td colspan="3">' + (bisa ? '<button class="btn btn-sm" onclick="KO.sync(' + r + ');S.ko[' + r + '].edit.push({keterangan:\'\',akunDebit:\'\',akunKredit:\'\',nominal:0,kontakDebit:\'\',kontakKredit:\'\'});KO.render()">' + IC.plus + ' Baris</button>' : '') + '</td>' +
+        '<td class="num" id="koTot' + r + '"></td><td></td></tr></table></div>' +
         (bisa ? '<div class="field" style="margin-top:12px"><label>Catatan penyesuaian (opsional)</label><input id="koCat' + r + '" placeholder="mis. kas kurang 5.000, potongan QRIS 0,7%"></div>' +
           '<div class="row" style="margin-top:12px"><button class="btn btn-primary" onclick="KO.konfirmasi(' + r + ')">Konfirmasi &amp; jurnal</button>' +
           '<button class="btn" onclick="KO.muat()">Kembalikan ke angka sistem</button>' +
@@ -639,75 +685,53 @@ var KO = {
         }).join('') + '</table></div></div>';
     }
     $('jKonf').innerHTML = html;
-    S.ko.forEach(function (rk, r) { rk.edit.forEach(function (j, i) { KO.tot(r, i); }); });
+    S.ko.forEach(function (rk, r) { KO.tot(r); });
   },
-  kartu: function (r, i, j, asli, bisa) {
-    var p = r + '_' + i, ak = JR.akunOpts(j.kelompok), ko = JR.kontakOpts();
-    var ro = bisa ? '' : ' disabled';
-    var d112 = KO.nilaiAsli(asli, '112'), d113 = KO.nilaiAsli(asli, '113');
-    var bantu = '';
-    if (bisa && d112) bantu += '<div class="field" style="flex:0 1 240px"><label>Uang fisik dihitung (sistem ' + nf(d112) + ')</label><div class="row" style="gap:6px;flex-wrap:nowrap">' + moneyInput('koF' + p, j.fisik) + '<button class="btn btn-sm" onclick="KO.fisik(' + r + ',' + i + ')">Terapkan</button></div></div>';
-    if (bisa && d113) bantu += '<div class="field" style="flex:0 1 240px"><label>Dana masuk bank (sistem ' + nf(d113) + ')</label><div class="row" style="gap:6px;flex-wrap:nowrap">' + moneyInput('koB' + p, j.bank) + '<button class="btn btn-sm" onclick="KO.bank(' + r + ',' + i + ')">Terapkan</button></div></div>';
-    var uang = function (id, v) { return moneyInput(id, v).replace('oninput="', 'oninput="KO.tot(' + r + ',' + i + ');').replace('<input', '<input' + ro); };
-    return '<div class="jr"><div class="jr-head">' + kelBadge(j.kelompok) +
-      '<input class="jr-ket" id="koK' + p + '" value="' + esc(j.keterangan) + '"' + ro + ' style="min-height:36px">' +
-      '<span id="koBal' + p + '"></span></div>' +
-      (bantu ? '<div class="row" style="padding:10px 12px 0;gap:12px">' + bantu + '</div>' : '') +
-      '<div class="tbl-wrap"><table><tr><th style="min-width:200px">Akun</th><th style="min-width:140px">Kontak</th><th class="num" style="min-width:120px">Debit</th><th class="num" style="min-width:120px">Kredit</th><th></th></tr>' +
-      j.baris.map(function (b, k) {
-        var q = p + '_' + k;
-        return '<tr><td><select id="koA' + q + '"' + ro + '><option value="">— pilih akun —</option>' + opt(ak, b.kode) + '</select></td>' +
-          '<td><select id="koC' + q + '"' + ro + '>' + opt(ko, b.kontak) + '</select></td>' +
-          '<td>' + uang('koD' + q, b.debit) + '</td><td>' + uang('koR' + q, b.kredit) + '</td>' +
-          '<td>' + (bisa && j.baris.length > 2 ? '<button class="icon-btn" aria-label="Hapus baris" onclick="KO.sync(' + r + ');S.ko[' + r + '].edit[' + i + '].baris.splice(' + k + ',1);KO.render()">✕</button>' : '') + '</td></tr>';
-      }).join('') +
-      '<tr class="sum"><td colspan="2">' + (bisa ? '<button class="btn btn-sm" onclick="KO.sync(' + r + ');S.ko[' + r + '].edit[' + i + '].baris.push({kode:\'\',debit:0,kredit:0,kontak:\'\'});KO.render()">' + IC.plus + ' Baris</button>' : '') + '</td>' +
-      '<td class="num" id="koTD' + p + '"></td><td class="num" id="koTK' + p + '"></td><td></td></tr></table></div></div>';
+  baris: function (r, i, p, bisa) {
+    var q = r + '_' + i, ak = JR.semuaAkun(), ko = JR.kontakOpts(), ro = bisa ? '' : ' disabled';
+    var kontak = function (id, kode, nilai) { return JR.PEMBANTU.indexOf(kode) >= 0 ? '<select id="' + id + '" style="margin-top:6px"' + ro + '>' + opt(ko, nilai) + '</select>' : ''; };
+    return '<tr' + (KO.kel(p) === 'ALKOHOL' ? ' class="alk"' : '') + '><td><input id="koK' + q + '" value="' + esc(p.keterangan) + '"' + ro + '>' + (KO.kel(p) === 'ALKOHOL' ? '<div style="margin-top:4px">' + kelBadge('ALKOHOL') + '</div>' : '') + '</td>' +
+      '<td><select id="koD' + q + '"' + ro + ' onchange="KO.sync(' + r + ');KO.render()"><option value="">— pilih —</option>' + opt(ak, p.akunDebit) + '</select>' + kontak('koKD' + q, p.akunDebit, p.kontakDebit) + '</td>' +
+      '<td><select id="koC' + q + '"' + ro + ' onchange="KO.sync(' + r + ');KO.render()"><option value="">— pilih —</option>' + opt(ak, p.akunKredit) + '</select>' + kontak('koKK' + q, p.akunKredit, p.kontakKredit) + '</td>' +
+      '<td>' + moneyInput('koN' + q, p.nominal).replace('oninput="', 'oninput="KO.tot(' + r + ');').replace('<input', '<input' + ro) + '</td>' +
+      '<td>' + (bisa ? '<button class="icon-btn" aria-label="Hapus baris" onclick="KO.sync(' + r + ');S.ko[' + r + '].edit.splice(' + i + ',1);KO.render()">✕</button>' : '') + '</td></tr>';
   },
-  nilaiAsli: function (j, kode) { var b = ((j && j.baris) || []).filter(function (x) { return String(x.kode) === kode && x.debit; })[0]; return b ? b.debit : 0; },
   sync: function (r) {
-    S.ko[r].edit.forEach(function (j, i) {
-      var p = r + '_' + i; if (!$('koK' + p)) return;
-      j.keterangan = val('koK' + p);
-      if ($('koF' + p)) j.fisik = num(val('koF' + p));
-      if ($('koB' + p)) j.bank = num(val('koB' + p));
-      j.baris = j.baris.map(function (b, k) { var q = p + '_' + k; return { kode: val('koA' + q), kontak: val('koC' + q), debit: num(val('koD' + q)), kredit: num(val('koR' + q)), auto: b.auto }; });
+    var rk = S.ko[r];
+    rk.edit = rk.edit.map(function (p, i) {
+      var q = r + '_' + i; if (!$('koK' + q)) return p;
+      return { keterangan: val('koK' + q), akunDebit: val('koD' + q), akunKredit: val('koC' + q), nominal: num(val('koN' + q)),
+        kontakDebit: $('koKD' + q) ? val('koKD' + q) : '', kontakKredit: $('koKK' + q) ? val('koKK' + q) : '', auto: p.auto };
     });
   },
-  tot: function (r, i) {
-    var p = r + '_' + i, j = S.ko[r].edit[i]; if (!$('koTD' + p)) return;
-    var td = 0, tk = 0;
-    j.baris.forEach(function (b, k) { td += num(val('koD' + p + '_' + k)); tk += num(val('koR' + p + '_' + k)); });
-    $('koTD' + p).textContent = nf(td); $('koTK' + p).textContent = nf(tk);
-    $('koBal' + p).innerHTML = td === tk && td > 0 ? '<span class="badge b-ok">Seimbang</span>' : '<span class="badge b-bad">Selisih ' + nf(td - tk) + '</span>';
+  tot: function (r) {
+    var t = 0; S.ko[r].edit.forEach(function (p, i) { t += num(val('koN' + r + '_' + i)); });
+    if ($('koTot' + r)) $('koTot' + r).textContent = nf(t);
   },
-  /* Ganti nilai akun kas/bank dengan angka nyata, lalu tambah/perbarui baris lawan otomatis. */
-  sesuaikan: function (r, i, kodeKas, nyata, jenis) {
+  /* Uang fisik / dana bank beda dari sistem → tambah satu baris pasangan penyesuaian (bisa diubah). */
+  terapkan: function (r, key) {
+    var el = $('koH' + r + '_' + key.replace('|', '_'));
+    if (!el || el.value === '') return UI.toast('Isi nilainya dulu.', true);
     KO.sync(r);
-    var j = S.ko[r].edit[i];
-    var sistem = KO.nilaiAsli(S.ko[r].sistem[i], kodeKas), akun = KO.AKUN[j.kelompok];
-    j.baris = j.baris.filter(function (b) { return b.auto !== jenis; });
-    var kas = j.baris.filter(function (b) { return b.kode === kodeKas && b.debit; })[0];
-    if (!kas) { UI.toast('Baris akun ' + kodeKas + ' tidak ditemukan.', true); return; }
-    kas.debit = nyata;
-    var beda = sistem - nyata, lawan = '';
-    if (beda > 0) { lawan = jenis === 'mdr' ? akun.mdr : akun.kurang; j.baris.push({ kode: lawan, debit: beda, kredit: 0, kontak: '', auto: jenis }); }
-    if (beda < 0) { lawan = akun.lebih; j.baris.push({ kode: lawan, debit: 0, kredit: -beda, kontak: '', auto: jenis }); }
+    var rk = S.ko[r], p = key.split('|'), kel = p[0], kas = p[1], alk = kel === 'ALKOHOL', akun = KO.AKUN[kel];
+    var nyata = num(el.value), beda = KO.sistemKas(rk)[key] - nyata;
+    rk.nyata = rk.nyata || {}; rk.nyata[key] = nyata;
+    rk.edit = rk.edit.filter(function (x) { return x.auto !== key; });
+    var tgl = ' ' + rk.tanggal.split('-').reverse().join('/'), sfx = alk ? ' ALKOHOL' : '', baru = null;
+    if (beda > 0) baru = kas === '112' ? { keterangan: 'SELISIH KAS KURANG' + sfx + tgl, akunDebit: akun.kurang, akunKredit: '112' } : { keterangan: 'POTONGAN EDC/QRIS' + sfx + tgl, akunDebit: akun.mdr, akunKredit: '113' };
+    if (beda < 0) baru = { keterangan: (kas === '112' ? 'SELISIH KAS LEBIH' : 'KELEBIHAN DANA BANK') + sfx + tgl, akunDebit: kas, akunKredit: akun.lebih };
+    if (baru) { baru.nominal = Math.abs(beda); baru.kontakDebit = ''; baru.kontakKredit = ''; baru.auto = key; rk.edit.push(baru); }
     KO.render();
-    UI.toast(beda ? (beda > 0 ? 'Kurang ' : 'Lebih ') + rp(Math.abs(beda)) + ' dicatat ke akun ' + lawan + ' (bisa diganti).' : 'Sama dengan angka sistem.');
+    UI.toast(beda ? (beda > 0 ? 'Kurang ' : 'Lebih ') + rp(Math.abs(beda)) + ': baris ' + baru.akunDebit + ' → ' + baru.akunKredit + ' ditambahkan (bisa diubah).' : 'Sama dengan angka sistem.');
   },
-  fisik: function (r, i) { var v = val('koF' + r + '_' + i); if (v === '') return UI.toast('Isi uang fisik dulu.', true); KO.sesuaikan(r, i, '112', num(v), 'selisih'); },
-  bank: function (r, i) { var v = val('koB' + r + '_' + i); if (v === '') return UI.toast('Isi dana masuk bank dulu.', true); KO.sesuaikan(r, i, '113', num(v), 'mdr'); },
   konfirmasi: function (r) {
     KO.sync(r);
-    var rk = S.ko[r], total = 0;
-    rk.edit.forEach(function (j) { j.baris.forEach(function (b) { total += b.debit; }); });
-    var cat = val('koCat' + r);
-    UI.confirm('Konfirmasi ' + rk.id, 'Omset ' + tglID(rk.tanggal) + ' (' + rk.edit.length + ' jurnal, total debit ' + rp(total) + ') akan ditulis ke Jurnal Umum. Lanjutkan?', 'Konfirmasi', function () {
-      call('posKonfirmasi', { id: rk.id, catatan: cat, jurnal: rk.edit.map(function (j) {
-        return { kelompok: j.kelompok, keterangan: j.keterangan, baris: j.baris.map(function (b) { return { kode: b.kode, debit: b.debit, kredit: b.kredit, kontak: b.kontak }; }) };
+    var rk = S.ko[r], total = rk.edit.reduce(function (s, p) { return s + p.nominal; }, 0), cat = val('koCat' + r);
+    UI.confirm('Konfirmasi ' + rk.id, 'Omset ' + tglID(rk.tanggal) + ' (' + rk.edit.length + ' transaksi, total ' + rp(total) + ') akan ditulis ke Jurnal Umum. Lanjutkan?', 'Konfirmasi', function () {
+      call('posKonfirmasi', { id: rk.id, catatan: cat, jurnal: rk.edit.map(function (p) {
+        return { keterangan: p.keterangan, akunDebit: p.akunDebit, akunKredit: p.akunKredit, nominal: p.nominal, kontakDebit: p.kontakDebit, kontakKredit: p.kontakKredit };
       }) }).then(function (h) {
-        UI.toast(h.id + ' dikonfirmasi → ' + h.jurnal.join(', ') + (h.disesuaikan ? ' (dengan penyesuaian)' : ''));
+        UI.toast(h.id + ' dikonfirmasi → ' + h.jurnal.length + ' jurnal' + (h.disesuaikan ? ' (dengan penyesuaian)' : ''));
         KO.muat();
       }).catch(gagal);
     });
@@ -728,16 +752,18 @@ VIEWS.jurnal = function () {
     { id: 'daftar', label: 'Daftar jurnal', need: 'jurnalDaftar' },
     { id: 'konfirmasi', label: 'Konfirmasi Omset' + (S.boot.rekapMenunggu ? ' (' + S.boot.rekapMenunggu + ')' : ''), need: 'posKonfirmasiDaftar' },
     { id: 'harian', label: 'Penjualan Harian', need: 'penjualanHarian' },
-    { id: 'manual', label: 'Jurnal manual', need: 'jurnalSimpan' },
+    { id: 'manual', label: 'Input jurnal', need: 'jurnalSimpan' },
     { id: 'alkohol', label: 'Pembelian Alkohol', need: 'pembelianAlkohol' },
     { id: 'stok', label: 'Stok Opname', need: 'stokDaftar' }
   ]);
   var sub = S.sub.jurnal;
   if (sub === 'daftar') {
-    var f = S.last.jf || { dari: awalBulan(), sampai: today(), kelompok: '', cari: '' };
+    var urut = 'baru'; try { urut = localStorage.getItem('dcr_urut_jurnal') || 'baru'; } catch (e) { }
+    var f = S.last.jf || { dari: awalBulan(), sampai: today(), kelompok: '', cari: '', urut: urut };
     html += periodeForm('j', f.dari, f.sampai, 'JR.daftar()',
       '<div class="field" style="flex:0 1 150px"><label>Kelompok</label><select id="jKel">' + opt([['', 'Semua'], ['HALAL', 'Halal (JU)'], ['ALKOHOL', 'Alkohol (AL)']], f.kelompok) + '</select></div>' +
-      '<div class="field"><label>Cari keterangan / no</label><input id="jCari" value="' + esc(f.cari) + '"></div>') + '<div class="card" id="jHasil"></div>';
+      '<div class="field"><label>Cari keterangan / no / nominal</label><input id="jCari" value="' + esc(f.cari) + '" onkeydown="if(event.key===\'Enter\')JR.daftar()"></div>' +
+      '<div class="field" style="flex:0 1 150px"><label>Urutan</label><select id="jUrut">' + opt([['baru', 'Terbaru dulu'], ['lama', 'Terlama dulu']], f.urut) + '</select></div>') + '<div class="card" id="jHasil"></div>';
     $('view').innerHTML = html; JR.daftar();
   }
   else if (sub === 'konfirmasi') { $('view').innerHTML = html + '<div id="jKonf"></div>'; KO.muat(); }

@@ -16,13 +16,15 @@ Di HP, buka alamat GitHub di atas lalu pilih **Tambahkan ke layar utama**: aplik
 | Tab | Isi |
 |---|---|
 | **POS** | Grid menu, keranjang, diskon, bayar Tunai/EDC/QRIS/Transfer/Bon, struk (thermal 58 mm, WhatsApp, PDF), void, Tutup Kasir harian. Aktif setelah daftar menu diisi. |
-| **Jurnal Umum** | Daftar jurnal, **Konfirmasi Omset** POS, Penjualan Harian (sementara sebelum POS aktif), jurnal manual, Pembelian Alkohol, Stok Opname. |
+| **Jurnal Umum** | Daftar jurnal (satu baris per transaksi: Tanggal · OPR · Keterangan · Debit · Kredit · Jumlah; cari keterangan/nominal, urutan, halaman), **Konfirmasi Omset** POS, **Input jurnal** (1 akun debit + 1 akun kredit + jumlah, seperti NPDC), Penjualan Harian (sementara sebelum POS aktif), jurnal manual, Pembelian Alkohol, Stok Opname. |
 | **Buku Besar** | Mutasi per akun dengan saldo berjalan, plus **Buku Pembantu**: piutang pelanggan, piutang karyawan, hutang supplier, saham per pemegang saham. |
 | **Laba Rugi** | Bagian 1 usaha halal (Pendapatan, HPP dari stok opname, Beban, Zakat Mal, Laba Bersih). Bagian 2 Perhitungan Hasil Alkohol, terpisah. |
 | **Neraca** | Aktiva vs passiva dengan penanda seimbang; Dana Hasil Alkohol (305) ditampilkan terpisah. |
 | **Pengaturan** | Profil resto, bagan akun, menu dengan foto (unggah/kamera, otomatis diperkecil; impor dari Excel), kontak, saldo awal, pengguna & PIN, log aktivitas. |
 
 ### Aturan penting
+
+- **Satu transaksi = satu akun debit + satu akun kredit** (model NPDC). Jurnal halal (JU) atau alkohol (AL) ditentukan otomatis dari akun yang dipilih. Omset POS juga dicatat per pasangan: omset, service, dan PB1 terpisah.
 
 - **Omset POS dikonfirmasi dulu sebelum masuk Jurnal Umum**: Tutup Kasir (atau otomatis tengah malam) hanya membuat *rekap* berstatus **Menunggu konfirmasi**, dipisah tunai (112) / non-tunai (113) / bon (130). Operator, SPV, atau Admin membuka **Jurnal Umum › Konfirmasi Omset**, menyesuaikan bila perlu, lalu menekan **Konfirmasi**; baru saat itu jurnal JU/AL tertulis.
   - *Selisih uang fisik*: isi uang yang benar-benar ada di laci → kekurangan otomatis ke 691 Beban Lainnya, kelebihan ke 403 Pendapatan Lainnya (jurnal alkohol: ke 410).

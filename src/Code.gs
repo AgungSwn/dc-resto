@@ -175,7 +175,9 @@ var PENGATURAN_AWAL = {
 };
 
 // ===================== WEB APP =====================
-function doGet() {
+function doGet(e) {
+  // Tombol "Kirim ke aplikasi" di Google Sheet admin DC RESTO 2026 memanggil ?aksi=sinkron
+  if (e && e.parameter && e.parameter.aksi === 'sinkron') return sinkronLewatWeb_();
   ensureSetup_();
   return HtmlService.createTemplateFromFile('Index').evaluate()
     .setTitle('Dive Center Resto')
@@ -1583,6 +1585,18 @@ function sinkronGS() {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Dipanggil dari sheet admin. Hanya menjalankan sinkron (membaca sheet admin), tidak menerima data dari luar. */
+function sinkronLewatWeb_() {
+  var out;
+  try {
+    var t = getSet_('SINKRON_TERAKHIR');
+    var dt = t ? (new Date() - new Date(t.replace(' ', 'T') + '+08:00')) / 1000 : 9999;
+    if (dt < 20) out = { ok: true, pesan: 'Baru saja disinkron (' + t + ' WITA). ' + getSet_('SINKRON_HASIL'), galat: [] };
+    else { var h = sinkronGS(); out = { ok: true, pesan: h.pesan, galat: h.galat.slice(0, 15) }; }
+  } catch (err) { out = { ok: false, pesan: String(err.message || err) }; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
 AKSI.sinkronSekarang = function () {

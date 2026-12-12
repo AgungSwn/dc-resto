@@ -31,6 +31,8 @@ Fungsi `sinkronGS` menyalinnya ke Jurnal Umum aplikasi sebagai pasangan debit–
 - Google Sheet admin adalah sumber utama: baris yang diubah/dihapus di sana ikut berubah/terhapus di aplikasi; jurnal SINKRON GS tidak bisa diedit dari aplikasi.
 - Jurnal yang dibuat di aplikasi (POS, input jurnal, penjualan harian) tidak tersentuh.
 - Baris yang tidak seimbang atau akunnya tidak dikenal dilewati dan ditampilkan di Daftar jurnal; tombol **Sinkron sekarang** tersedia di sana.
+- Menu **Dive Center Resto** muncul di toolbar sheet RESTO DC (sinkron sekarang, status, pasang/hentikan sinkron otomatis).
+- Di sheet admin DC RESTO 2026: pasang `tools/MenuSheetAdmin.gs` (Ekstensi → Apps Script) untuk menu **Kirim ke aplikasi sekarang**. Tombol ini memanggil aplikasi web `?aksi=sinkron`, yang hanya menjalankan sinkron (tidak menerima data dari luar).
 
 ### Aturan penting
 

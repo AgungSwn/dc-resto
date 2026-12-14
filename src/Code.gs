@@ -80,6 +80,7 @@ var IZIN = {
   stokSimpan: ['OPERATOR', 'SPV', 'ADMIN'],
   akunSimpan: ['ADMIN'],
   menuSimpan: ['ADMIN'],
+  menuHapus: ['ADMIN'],
   menuImpor: ['ADMIN'],
   menuFoto: PERAN,
   kontakSimpan: ['ADMIN'],
@@ -579,7 +580,7 @@ AKSI.menuSimpan = function (d, user) {
   var semua = rows_('MENU');
   var id = String(d.id || '').trim();
   if (!id) {
-    var maks = 0;
+    var maks = Number(getSet_('MENU_ID_TERAKHIR')) || 0; // ID menu yang sudah dihapus tidak dipakai ulang
     semua.forEach(function (r) { maks = Math.max(maks, Number(String(r.ID).replace(/\D/g, '')) || 0); });
     var s = String(maks + 1); while (s.length < 4) s = '0' + s;
     id = 'M' + s;
@@ -589,6 +590,19 @@ AKSI.menuSimpan = function (d, user) {
   if (ada) updateRow_('MENU', ada._row, obj); else append_('MENU', [obj]);
   if (d.foto !== undefined && d.foto !== null) simpanFotoMenu_(id, String(d.foto));
   log_(user, 'MENU_SIMPAN', obj);
+  return AKSI.bootstrap({}, user).menu;
+};
+
+/** Hapus menu (beserta fotonya). Struk lama tetap utuh karena nama & kelompok menu tersimpan di POS_DETAIL. */
+AKSI.menuHapus = function (d, user) {
+  var id = String(d.id || '').trim();
+  var ada = rows_('MENU').filter(function (r) { return String(r.ID) === id; });
+  if (!id || !ada.length) throw new Error('Menu tidak ditemukan.');
+  var no = Number(id.replace(/\D/g, '')) || 0;
+  if (no > (Number(getSet_('MENU_ID_TERAKHIR')) || 0)) setSet_('MENU_ID_TERAKHIR', no);
+  deleteRows_('MENU', ada.map(function (r) { return r._row; }));
+  simpanFotoMenu_(id, '');
+  log_(user, 'MENU_HAPUS', { id: id, nama: ada[0].Nama, harga: ada[0].Harga });
   return AKSI.bootstrap({}, user).menu;
 };
 

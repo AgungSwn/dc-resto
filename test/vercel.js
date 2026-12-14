@@ -1,3 +1,4 @@
+process.env.TANPA_LOGIN_UJI = '1'; // uji memakai masukTanpaLogin
 /**
  * Uji versi Vercel + Postgres: skenario yang sama dijalankan di
  *   (a) simulasi Google Sheet (gasmock) dan (b) Postgres lewat lib/db.js,

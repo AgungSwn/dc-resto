@@ -4,7 +4,7 @@
   "description": "Aplikasi akuntansi Dive Center Resto (Nusa Penida): POS, Jurnal Umum, Buku Besar, Laba Rugi, Neraca. Google Apps Script + Google Sheet, atau Vercel + Neon Postgres.",
   "private": true,
   "scripts": {
-    "test": "node test/test.js src/Code.gs && node test/rekap.js && node test/sinkron.js && node test/satubaris.js && node test/menu.js && node test/pos.js",
+    "test": "node test/test.js src/Code.gs && node test/rekap.js && node test/sinkron.js && node test/satubaris.js && node test/menu.js && node test/pos.js && node test/dobel.js",
     "test:e2e": "node test/e2e.js",
     "push": "clasp push",
     "deploy": "clasp push && clasp deploy --description \"update\"",

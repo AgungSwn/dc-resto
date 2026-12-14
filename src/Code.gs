@@ -772,6 +772,36 @@ function jurnalDariPasangan_(p, peta) {
   };
 }
 
+/**
+ * Penanda transaksi dobel: tanggal + akun (debit/kredit) + jumlah sama.
+ * Keterangan dan kontak tidak dibandingkan, supaya input yang sama dengan tulisan beda tetap ketahuan.
+ */
+function kunciTransaksi_(tanggal, baris) {
+  var sisi = {};
+  baris.forEach(function (b) {
+    var d = rp_(b.debit), k = rp_(b.kredit);
+    if (d) sisi['D' + b.kode] = (sisi['D' + b.kode] || 0) + d;
+    if (k) sisi['K' + b.kode] = (sisi['K' + b.kode] || 0) + k;
+  });
+  return String(tanggal) + '|' + Object.keys(sisi).sort().map(function (x) { return x + ':' + sisi[x]; }).join('|');
+}
+
+/** kunci → [{id, keterangan, sumber, tanggal}] untuk semua jurnal. */
+function petaKunciJurnal_() {
+  var grup = {}, urut = [];
+  rows_('JURNAL').forEach(function (r) {
+    var id = String(r.ID);
+    if (!grup[id]) { grup[id] = { id: id, tanggal: r.Tanggal, keterangan: String(r.Keterangan || ''), sumber: String(r.Sumber || ''), baris: [] }; urut.push(id); }
+    grup[id].baris.push({ kode: String(r.Kode), debit: r.Debit, kredit: r.Kredit });
+  });
+  var peta = {};
+  urut.forEach(function (id) {
+    var g = grup[id], k = kunciTransaksi_(g.tanggal, g.baris);
+    (peta[k] = peta[k] || []).push({ id: id, keterangan: g.keterangan, sumber: g.sumber, tanggal: g.tanggal });
+  });
+  return peta;
+}
+
 AKSI.jurnalSimpan = function (d, user) {
   var peta = petaAkun_();
   var pas = jurnalDariPasangan_(d, peta);
@@ -779,6 +809,11 @@ AKSI.jurnalSimpan = function (d, user) {
     tanggal: d.tanggal, keterangan: String(d.keterangan || '').trim().toUpperCase(), kelompok: pas.kelompok,
     sumber: 'MANUAL', ref: String(d.kodeTx || '').trim(), baris: pas.baris
   };
+  if (!d.abaikanMirip) {
+    var mirip = (petaKunciJurnal_()[kunciTransaksi_(j.tanggal, j.baris)] || []).filter(function (x) { return x.id !== String(d.id || ''); });
+    // dibaca aplikasi untuk menampilkan peringatan + tombol "Tetap simpan"
+    if (mirip.length) throw new Error('JURNAL_MIRIP ' + JSON.stringify(mirip.slice(0, 5)));
+  }
   if (d.id) {
     var lama = barisJurnal_(d.id);
     cekBolehUbah_(lama, user);
@@ -855,6 +890,12 @@ AKSI.jurnalDaftar = function (d) {
     // jurnal yang tersimpan sebagai beberapa pasangan: akun yang sama di sisi yang sama digabung untuk tampilan
     var sama = grup[id].baris.filter(function (x) { return x.kode === b.kode && x.kontak === b.kontak && (x.debit > 0) === (b.debit > 0); })[0];
     if (sama) { sama.debit += b.debit; sama.kredit += b.kredit; } else grup[id].baris.push(b);
+  });
+  var kunci = petaKunciJurnal_();
+  urut.forEach(function (id) {
+    var g = grup[id];
+    var sama = kunci[kunciTransaksi_(g.tanggal, g.baris)] || [];
+    g.mirip = sama.filter(function (x) { return x.id !== id; }).map(function (x) { return x.id; });
   });
   var angka = cari.replace(/[^\d]/g, '');
   var hasil = urut.map(function (id) { return grup[id]; }).filter(function (g) {
@@ -1711,8 +1752,17 @@ function sinkronGS() {
       delete _cache.JURNAL;
     }
 
+    // jurnal GS yang kemungkinan juga diinput di aplikasi
+    var dobel = [];
+    var pk = petaKunciJurnal_();
+    Object.keys(pk).forEach(function (k) {
+      var gs = pk[k].filter(function (x) { return x.sumber === 'SINKRON_GS'; }), app = pk[k].filter(function (x) { return x.sumber !== 'SINKRON_GS'; });
+      if (gs.length && app.length) dobel.push(app.map(function (x) { return x.id; }).join(', ') + ' (aplikasi) = ' + gs.map(function (x) { return x.id; }).join(', ') + ' (GS), ' + gs[0].tanggal);
+    });
+    setSet_('SINKRON_DOBEL', dobel.slice(0, 30).join('\n'));
     var pesan = 'Sinkron ' + waktu + ': ' + susun.jurnal.length + ' jurnal dari Google Sheet admin (' + baru + ' baru, ' + ubah + ' berubah, ' + hapus + ' dihapus, ' + tetap + ' tetap)' +
-      (susun.galat.length ? '; ' + susun.galat.length + ' baris dilewati' : '') + '.';
+      (susun.galat.length ? '; ' + susun.galat.length + ' baris dilewati' : '') +
+      (dobel.length ? '; ' + dobel.length + ' kemungkinan dobel dengan jurnal aplikasi' : '') + '.';
     setSet_('SINKRON_TERAKHIR', waktu);
     setSet_('SINKRON_HASIL', pesan);
     setSet_('SINKRON_GALAT', susun.galat.slice(0, 30).join('\n'));
@@ -1743,7 +1793,7 @@ AKSI.sinkronSekarang = function () {
 
 AKSI.sinkronStatus = function () {
   return { status: getSet_('SINKRON_STATUS'), terakhir: getSet_('SINKRON_TERAKHIR'), hasil: getSet_('SINKRON_HASIL'),
-    galat: String(getSet_('SINKRON_GALAT') || '').split('\n').filter(String), sumber: getSet_('SINKRON_SUMBER') || SINKRON_SUMBER_AWAL };
+    galat: String(getSet_('SINKRON_GALAT') || '').split('\n').filter(String), dobel: String(getSet_('SINKRON_DOBEL') || ''), sumber: getSet_('SINKRON_SUMBER') || SINKRON_SUMBER_AWAL };
 };
 
 // ===================== MENU DI GOOGLE SHEETS =====================

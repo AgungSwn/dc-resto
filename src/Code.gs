@@ -27,8 +27,9 @@ var SH = {
     'NetHalal', 'NetAlkohol', 'PajakHalal', 'PajakAlkohol', 'ServHalal', 'ServAlkohol', 'Total', 'Metode',
     'Dibayar', 'Kembali', 'Status', 'TanggalRekap', 'Catatan'],
   POS_DETAIL: ['No', 'IDMenu', 'Nama', 'Kelompok', 'Qty', 'Harga', 'Subtotal', 'Catatan'],
-  JURNAL: ['ID', 'Tanggal', 'OPR', 'Keterangan', 'Kode', 'NamaAkun', 'Debit', 'Kredit', 'Kontak', 'Kelompok',
-    'Sumber', 'Ref', 'DibuatPada'],
+  // Satu baris = satu transaksi (seperti NPDC): akun debit, akun kredit, jumlah.
+  JURNAL: ['ID', 'Tanggal', 'OPR', 'Keterangan', 'AkunDebit', 'NamaDebit', 'KontakDebit', 'AkunKredit', 'NamaKredit',
+    'KontakKredit', 'Jumlah', 'Kelompok', 'Sumber', 'Ref', 'DibuatPada'],
   KONTAK: ['Kode', 'Nama', 'Jenis', 'Alamat', 'Bank', 'NoRek', 'AtasNama', 'Aktif'],
   STOK_OPNAME: ['Tanggal', 'NamaBarang', 'Satuan', 'Qty', 'Harga', 'Total', 'Kelompok'],
   SALDO_AWAL: ['Kode', 'Kontak', 'Saldo'],
@@ -43,7 +44,7 @@ var SH = {
 // Kolom yang harus disimpan sebagai teks (supaya tanggal tidak diubah otomatis oleh Sheet)
 var TEKS = {
   AKUN: ['Kode'], MENU: ['ID'], MENU_FOTO: ['ID'], POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'TanggalRekap', 'KodePelanggan'],
-  POS_DETAIL: ['No', 'IDMenu'], JURNAL: ['ID', 'Tanggal', 'Kode', 'Kontak', 'Ref', 'DibuatPada'],
+  POS_DETAIL: ['No', 'IDMenu'], JURNAL: ['ID', 'Tanggal', 'AkunDebit', 'KontakDebit', 'AkunKredit', 'KontakKredit', 'Ref', 'DibuatPada'],
   KONTAK: ['Kode', 'NoRek'], STOK_OPNAME: ['Tanggal'], SALDO_AWAL: ['Kode', 'Kontak'],
   PENGGUNA: ['Kode'], PENGATURAN: ['Kunci', 'Nilai'], LOG: ['Waktu'],
   REKAP_KASIR: ['ID', 'Tanggal', 'Struk', 'Jurnal', 'DibuatPada', 'DikonfirmasiPada']
@@ -236,6 +237,7 @@ function setup() {
 
 function ensureSetup_() {
   if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO') || !sheet_('REKAP_KASIR')) setup();
+  if (PropertiesService.getScriptProperties().getProperty('JURNAL_SATU_BARIS') !== '1') migrasiJurnalSatuBaris();
 }
 
 function pasangTriggerTutupKasir() {
@@ -256,7 +258,15 @@ function sheet_(nama) { return SpreadsheetApp.getActiveSpreadsheet().getSheetByN
 
 function rows_(nama) {
   if (_cache[nama]) return _cache[nama];
-  var sh = sheet_(nama), head = SH[nama];
+  var out = bacaSheet_(nama, SH[nama]);
+  // JURNAL disimpan satu baris per transaksi; kode lain membaca per sisi (debit / kredit).
+  if (nama === 'JURNAL') out = pecahJurnal_(out);
+  _cache[nama] = out;
+  return out;
+}
+
+function bacaSheet_(nama, head) {
+  var sh = sheet_(nama);
   var n = sh.getLastRow() - 1;
   var out = [];
   if (n > 0) {
@@ -271,11 +281,11 @@ function rows_(nama) {
       out.push(o);
     }
   }
-  _cache[nama] = out;
   return out;
 }
 
 function append_(nama, objs) {
+  if (nama === 'JURNAL') objs = pasangJurnal_(objs);
   if (!objs.length) return;
   var sh = sheet_(nama), head = SH[nama];
   var vals = objs.map(function (o) { return head.map(function (h) { return o[h] === undefined || o[h] === null ? '' : o[h]; }); });
@@ -296,9 +306,101 @@ function updateRow_(nama, rowNum, obj) {
 
 function deleteRows_(nama, rowNums) {
   var sh = sheet_(nama);
+  rowNums = rowNums.filter(function (r, i) { return rowNums.indexOf(r) === i; }); // satu baris JURNAL = dua sisi
   rowNums.sort(function (a, b) { return b - a; });
   rowNums.forEach(function (r) { sh.deleteRow(r); });
   delete _cache[nama];
+}
+
+// ===================== JURNAL SATU BARIS =====================
+/**
+ * Sheet JURNAL: satu baris = satu transaksi (AkunDebit, AkunKredit, Jumlah).
+ * Di dalam kode, jurnal tetap dibaca per sisi: {ID, Tanggal, OPR, Keterangan, Kode, NamaAkun, Debit, Kredit, Kontak, ...}.
+ * pecahJurnal_: baris sheet → dua sisi. pasangJurnal_: sisi-sisi → baris sheet.
+ */
+var JURNAL_LAMA = ['ID', 'Tanggal', 'OPR', 'Keterangan', 'Kode', 'NamaAkun', 'Debit', 'Kredit', 'Kontak', 'Kelompok', 'Sumber', 'Ref', 'DibuatPada'];
+
+function pecahJurnal_(rows) {
+  var out = [];
+  rows.forEach(function (r) {
+    var n = Number(r.Jumlah) || 0;
+    var dasar = function (kode, nama, kontak, d, k) {
+      return { _row: r._row, ID: r.ID, Tanggal: r.Tanggal, OPR: r.OPR, Keterangan: r.Keterangan, Kode: String(kode), NamaAkun: nama,
+        Debit: d, Kredit: k, Kontak: kontak, Kelompok: r.Kelompok, Sumber: r.Sumber, Ref: r.Ref, DibuatPada: r.DibuatPada };
+    };
+    if (String(r.AkunDebit) !== '') out.push(dasar(r.AkunDebit, r.NamaDebit, r.KontakDebit, n, 0));
+    if (String(r.AkunKredit) !== '') out.push(dasar(r.AkunKredit, r.NamaKredit, r.KontakKredit, 0, n));
+  });
+  return out;
+}
+
+/** Sisi-sisi jurnal (dikelompokkan per ID) → baris sheet. Jurnal dengan banyak akun dipecah jadi beberapa pasangan. */
+function pasangJurnal_(sisi) {
+  var grup = {}, urut = [];
+  sisi.forEach(function (s) {
+    var id = String(s.ID);
+    if (!grup[id]) { grup[id] = []; urut.push(id); }
+    grup[id].push(s);
+  });
+  var out = [];
+  urut.forEach(function (id) {
+    var g = grup[id], h = g[0];
+    var ambil = function (fld) {
+      return g.filter(function (s) { return rp_(s[fld]) > 0; }).map(function (s) { return { s: s, sisa: rp_(s[fld]) }; });
+    };
+    var D = ambil('Debit'), K = ambil('Kredit'), i = 0, j = 0;
+    var baris = function (d, k, n) {
+      return { ID: h.ID, Tanggal: h.Tanggal, OPR: h.OPR, Keterangan: h.Keterangan,
+        AkunDebit: d ? String(d.Kode) : '', NamaDebit: d ? d.NamaAkun : '', KontakDebit: d ? (d.Kontak || '') : '',
+        AkunKredit: k ? String(k.Kode) : '', NamaKredit: k ? k.NamaAkun : '', KontakKredit: k ? (k.Kontak || '') : '',
+        Jumlah: n, Kelompok: h.Kelompok, Sumber: h.Sumber, Ref: h.Ref, DibuatPada: h.DibuatPada };
+    };
+    while (i < D.length && j < K.length) {
+      var n = Math.min(D[i].sisa, K[j].sisa);
+      out.push(baris(D[i].s, K[j].s, n));
+      D[i].sisa -= n; K[j].sisa -= n;
+      if (!D[i].sisa) i++;
+      if (!K[j].sisa) j++;
+    }
+    // jurnal tidak seimbang (seharusnya tidak terjadi): sisa tetap disimpan, tanpa lawan
+    for (; i < D.length; i++) out.push(baris(D[i].s, null, D[i].sisa));
+    for (; j < K.length; j++) out.push(baris(null, K[j].s, K[j].sisa));
+  });
+  return out;
+}
+
+/**
+ * Ubah sheet JURNAL format lama (satu baris per akun) menjadi satu baris per transaksi.
+ * Data lama disalin dulu ke sheet JURNAL_LAMA_<tanggal>. Aman dijalankan berulang.
+ */
+function migrasiJurnalSatuBaris() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = sheet_('JURNAL');
+  var props = PropertiesService.getScriptProperties();
+  if (!sh) return 'Sheet JURNAL belum ada.';
+  var lastCol = Math.max(sh.getLastRow() ? JURNAL_LAMA.length : 0, 1);
+  var head1 = sh.getLastRow() ? sh.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  if (String(head1[4]) !== 'Kode') { props.setProperty('JURNAL_SATU_BARIS', '1'); return 'Sheet JURNAL sudah satu baris per transaksi.'; }
+  var lama = bacaSheet_('JURNAL', JURNAL_LAMA);
+  var n = lama.length;
+  // cadangan
+  var cad = ss.insertSheet('JURNAL_LAMA_' + Utilities.formatDate(new Date(), TZ, 'yyyyMMdd_HHmm'));
+  var semua = sh.getRange(1, 1, n + 1, JURNAL_LAMA.length).getValues();
+  cad.getRange(1, 1, semua.length, JURNAL_LAMA.length).setNumberFormat('@');
+  cad.getRange(1, 1, semua.length, JURNAL_LAMA.length).setValues(semua);
+  // tulis ulang
+  var head = SH.JURNAL;
+  var baru = pasangJurnal_(lama).map(function (o) { return head.map(function (h) { return o[h] === undefined || o[h] === null ? '' : o[h]; }); });
+  sh.getRange(1, 1, n + 1, Math.max(head.length, JURNAL_LAMA.length)).clearContent();
+  sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#3B4A22').setFontColor('#FFFFFF');
+  if (baru.length) {
+    (TEKS.JURNAL || []).forEach(function (kol) { var c = head.indexOf(kol) + 1; if (c > 0) sh.getRange(2, c, baru.length, 1).setNumberFormat('@'); });
+    sh.getRange(2, 1, baru.length, head.length).setValues(baru);
+  }
+  delete _cache.JURNAL;
+  props.setProperty('JURNAL_SATU_BARIS', '1');
+  var pesan = 'Migrasi JURNAL: ' + n + ' baris lama → ' + baru.length + ' baris (satu per transaksi). Cadangan: ' + cad.getName() + '.';
+  try { log_({ kode: 'SYSTEM' }, 'MIGRASI_JURNAL', { lama: n, baru: baru.length, cadangan: cad.getName() }); } catch (e) { }
+  return pesan;
 }
 
 function getSet_(k) {
@@ -724,7 +826,10 @@ AKSI.jurnalDaftar = function (d) {
   rows.forEach(function (r) {
     var id = String(r.ID);
     if (!grup[id]) { grup[id] = { id: id, tanggal: r.Tanggal, opr: String(r.OPR), keterangan: r.Keterangan, kelompok: r.Kelompok, sumber: r.Sumber, ref: r.Ref, dibuat: r.DibuatPada, baris: [] }; urut.push(id); }
-    grup[id].baris.push({ kode: String(r.Kode), nama: r.NamaAkun, debit: Number(r.Debit) || 0, kredit: Number(r.Kredit) || 0, kontak: String(r.Kontak || '') });
+    var b = { kode: String(r.Kode), nama: r.NamaAkun, debit: Number(r.Debit) || 0, kredit: Number(r.Kredit) || 0, kontak: String(r.Kontak || '') };
+    // jurnal yang tersimpan sebagai beberapa pasangan: akun yang sama di sisi yang sama digabung untuk tampilan
+    var sama = grup[id].baris.filter(function (x) { return x.kode === b.kode && x.kontak === b.kontak && (x.debit > 0) === (b.debit > 0); })[0];
+    if (sama) { sama.debit += b.debit; sama.kredit += b.kredit; } else grup[id].baris.push(b);
   });
   var angka = cari.replace(/[^\d]/g, '');
   var hasil = urut.map(function (id) { return grup[id]; }).filter(function (g) {
@@ -1564,8 +1669,8 @@ function sinkronGS() {
     if (baru || ubah || hapus) {
       // tulis ulang sheet JURNAL sekaligus: jurnal aplikasi (POS, manual, dll.) tetap, jurnal GS diganti versi terbaru
       var head = SH.JURNAL;
-      var sisa = semua.filter(function (r) { return !milikGS(r); }).map(function (r) { return head.map(function (h) { return r[h] === undefined ? '' : r[h]; }); });
-      var tulis = sisa.concat(objs.map(function (o) { return head.map(function (h) { return o[h] === undefined ? '' : o[h]; }); }));
+      var tulis = pasangJurnal_(semua.filter(function (r) { return !milikGS(r); }).concat(objs))
+        .map(function (o) { return head.map(function (h) { return o[h] === undefined ? '' : o[h]; }); });
       var sh = sheet_('JURNAL'), lamaN = sh.getLastRow() - 1;
       if (sh.getMaxRows() < tulis.length + 1) sh.insertRowsAfter(sh.getMaxRows(), tulis.length + 1 - sh.getMaxRows());
       (TEKS.JURNAL || []).forEach(function (kol) { var c = head.indexOf(kol) + 1; if (c > 0) sh.getRange(2, c, tulis.length || 1, 1).setNumberFormat('@'); });

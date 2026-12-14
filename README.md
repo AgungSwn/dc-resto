@@ -44,6 +44,7 @@ Fungsi `sinkronGS` menyalinnya ke Jurnal Umum aplikasi sebagai pasangan debit–
   - *Edit bebas*: akun, kontak, nominal, dan baris jurnal bisa diubah; jurnal harus seimbang.
   - Void struk yang rekapnya masih menunggu cukup mengeluarkan struk dari rekap; setelah dikonfirmasi, void membuat jurnal koreksi. SPV/Admin bisa **membatalkan rekap** agar struk bisa ditutup kasir ulang.
 - **Alkohol dipisah** (pertimbangan halal–haram): jurnal halal `JU-xxxxx`, jurnal alkohol `AL-xxxxx`; akun alkohol tidak bisa dipakai di jurnal halal. Hasil alkohol terkumpul di akun **305 Dana Hasil Alkohol**, tidak masuk Laba Bersih maupun dasar zakat. Kas tetap satu, tiap mutasi bertanda kelompok.
+- **Tab JURNAL satu baris per transaksi** (seperti NPDC): ID, Tanggal, OPR, Keterangan, Akun Debit, Akun Kredit, Jumlah, dst. Jurnal dengan banyak akun disimpan sebagai beberapa baris pasangan dengan ID yang sama. Sheet format lama diubah otomatis saat aplikasi pertama dibuka (cadangan disimpan di tab `JURNAL_LAMA_<tanggal>`), atau jalankan `migrasiJurnalSatuBaris` dari editor.
 - **5 peran**: Kasir, Operator, Spv, Admin, Pemilik. Login dengan PIN; hak akses dicek di server.
 - **Pajak PB1 & service** sudah disiapkan (akun 220, 221), tarif awal 0%.
 - Bagan akun awal: 53 akun dari Excel `DC_RESTO_AGU_2026` + 152 Persediaan Alkohol, 220, 221, 305.

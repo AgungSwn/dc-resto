@@ -17,7 +17,7 @@ var TZ = 'Asia/Makassar'; // WITA (Bali / Nusa Penida)
 // MODE PENGEMBANGAN: true = aplikasi langsung terbuka tanpa login (masuk sebagai ADMIN,
 // peran bisa diganti dari menu akun untuk mencoba tampilan tiap peran).
 // Ubah ke false saat aplikasi siap dipakai, lalu terbitkan ulang (Kelola deployment → Versi baru).
-var TANPA_LOGIN = true;
+var TANPA_LOGIN = false;
 
 var SH = {
   AKUN: ['Kode', 'Nama', 'SaldoNormal', 'Pos', 'Golongan', 'Kelompok', 'Aktif'],

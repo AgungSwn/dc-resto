@@ -58,6 +58,7 @@ function createGas(codePath) {
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(codePath, 'utf8'), ctx, { filename: 'Code.gs' });
+  vm.runInContext('TANPA_LOGIN = true', ctx); // uji memakai masukTanpaLogin; uji login mengubahnya sendiri
   return {
     ctx, ss,
     call: (fn, args) => { vm.runInContext('_cache = {};', ctx); return JSON.parse(JSON.stringify(ctx[fn].apply(null, args || []))); },

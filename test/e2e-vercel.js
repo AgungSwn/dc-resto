@@ -1,3 +1,4 @@
+process.env.TANPA_LOGIN_UJI = '1'; // uji memakai masukTanpaLogin
 // Uji tampilan versi Vercel di browser: halaman dist/ + api/*.js + Postgres lokal.
 // DATABASE_URL=postgres://... node test/e2e-vercel.js   (CHROME=/path/ke/chrome bila perlu)
 if (!process.env.DATABASE_URL) { console.log('LEWATI: DATABASE_URL tidak diisi.'); process.exit(0); }

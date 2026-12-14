@@ -989,7 +989,18 @@ var SET = {
       '<div class="field" style="grid-column:1/-1"><label>Foto</label><div class="foto-box"><div class="foto-prev" id="fmPrev">' + (S.foto[m.id] ? '<img src="' + esc(S.foto[m.id]) + '" alt="Foto menu">' : IC.box) + '</div>' +
       '<div class="foto-act"><label class="btn btn-sm">Pilih / ambil foto<input type="file" id="fmFile" accept="image/*" hidden onchange="SET.pilihFoto(this)"></label>' +
       '<button class="btn btn-sm btn-danger" onclick="SET.hapusFoto()">Hapus foto</button><span class="small muted">Foto otomatis diperkecil supaya aplikasi tetap ringan.</span></div></div></div></div>' +
-      '<div class="modal-foot"><button class="btn" onclick="UI.close()">Batal</button><button class="btn btn-primary" onclick="SET.simpanMenu(\'' + esc(m.id) + '\')">Simpan</button></div>');
+      '<div class="modal-foot">' + (m.id ? '<button class="btn btn-danger" style="margin-right:auto" onclick="SET.hapusMenu(\'' + esc(m.id) + '\')">Hapus menu</button>' : '') +
+      '<button class="btn" onclick="UI.close()">Batal</button><button class="btn btn-primary" onclick="SET.simpanMenu(\'' + esc(m.id) + '\')">Simpan</button></div>');
+  },
+  hapusMenu: function (id) {
+    var m = S.boot.menu.filter(function (x) { return x.id === id; })[0];
+    if (!m) return;
+    UI.confirm('Hapus menu', 'Hapus <b>' + esc(m.nama) + '</b> (' + esc(m.id) + ') dari daftar menu? Struk dan jurnal yang sudah ada tidak berubah. Kalau hanya ingin menyembunyikan dari POS, ubah <b>Aktif</b> menjadi TIDAK.', 'Hapus menu', function () {
+      call('menuHapus', { id: id }).then(function (list) {
+        S.boot.menu = list; delete S.foto[id]; S.cart = (S.cart || []).filter(function (c) { return c.id !== id; });
+        SET.menu(); UI.toast('Menu ' + m.nama + ' dihapus.');
+      }).catch(gagal);
+    });
   },
   simpanMenu: function (id) {
     var d = { id: id, nama: val('fmNama'), kategori: val('fmKat'), harga: num(val('fmHarga')), kelompok: val('fmKel'), aktif: val('fmAktif') };

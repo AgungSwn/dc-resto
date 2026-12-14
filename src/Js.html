@@ -654,11 +654,37 @@ var LK = {
       '<tr class="sum"><td></td><td>Total</td><td class="num">' + nf(R.item) + '</td><td class="num">' + nf(R.subtotal) + '</td></tr></table></div>';
     // daftar struk (harian)
     if (r.struk.length) {
-      x += '<h3 class="lk-h">Daftar struk</h3><div class="tbl-wrap"><table id="lkStruk"><tr><th>No</th><th>Jam</th><th>Meja</th><th>Pelanggan</th><th>Kasir</th><th>Cara bayar</th><th class="num">Total</th></tr>' +
-        r.struk.map(function (t) { var v = t.status === 'VOID'; return '<tr' + (v ? ' class="muted"' : '') + '><td>' + esc(t.no) + (v ? ' <span class="badge b-bad">VOID</span>' : '') + '</td><td>' + esc(t.jam) + '</td><td>' + esc(t.meja) + '</td><td>' + esc(t.pelanggan) + '</td><td>' + esc(t.kasir) + '</td><td>' + esc(M[t.metode] || t.metode) + '</td><td class="num">' + (v ? '<s>' + nf(t.total) + '</s>' : nf(t.total)) + '</td></tr>'; }).join('') + '</table></div>';
+      var hapus = can('posHapus');
+      x += '<h3 class="lk-h">Daftar struk</h3><div class="tbl-wrap"><table id="lkStruk"><tr><th>No</th><th>Jam</th><th>Meja</th><th>Pelanggan</th><th>Kasir</th><th>Cara bayar</th><th class="num">Total</th>' + (hapus ? '<th class="noprint"></th>' : '') + '</tr>' +
+        r.struk.map(function (t) { var v = t.status === 'VOID'; return '<tr' + (v ? ' class="muted"' : '') + '><td>' + esc(t.no) + (v ? ' <span class="badge b-bad">VOID</span>' : '') + '</td><td>' + esc(t.jam) + '</td><td>' + esc(t.meja) + '</td><td>' + esc(t.pelanggan) + '</td><td>' + esc(t.kasir) + '</td><td>' + esc(M[t.metode] || t.metode) + '</td><td class="num">' + (v ? '<s>' + nf(t.total) + '</s>' : nf(t.total)) + '</td>' +
+          (hapus ? '<td class="noprint"><button class="btn btn-sm btn-danger" onclick="LK.hapus(\'' + esc(t.no) + '\')">Hapus</button></td>' : '') + '</tr>'; }).join('') + '</table></div>';
     }
-    x += '<div class="row noprint" style="margin-top:14px"><button class="btn" onclick="cetakLaporan()">' + IC.print + ' Cetak / PDF</button><button class="btn" onclick="LK.csv()">' + IC.dl + ' Excel</button></div>';
+    x += '<div class="row noprint" style="margin-top:14px"><button class="btn" onclick="cetakLaporan()">' + IC.print + ' Cetak / PDF</button><button class="btn" onclick="LK.csv()">' + IC.dl + ' Excel</button>' +
+      (can('posHapus') ? '<button class="btn btn-danger" style="margin-left:auto" onclick="LK.hapusSemua()">Hapus semua transaksi</button>' : '') + '</div>';
     $('lkHasil').innerHTML = x;
+  },
+  CATATAN_HAPUS: '<ul class="small muted" style="padding-left:18px;margin:8px 0 0"><li>Struk yang omsetnya <b>menunggu konfirmasi</b>: dikeluarkan dari rekap.</li><li>Struk yang omsetnya <b>sudah dijurnal</b>: dibuatkan jurnal koreksi otomatis (seperti void).</li><li>Data struk yang dihapus tetap tersimpan di Log aktivitas.</li></ul>',
+  hapus: function (no) {
+    var t = (S.lk.struk || []).filter(function (x) { return x.no === no; })[0] || {};
+    UI.confirm('Hapus ' + no, 'Struk <b>' + esc(no) + '</b> (' + esc(t.jam || '') + ' · ' + esc(LK.MET[t.metode] || t.metode || '') + ' · ' + rp(t.total) + ') akan <b>dihapus permanen</b>. Tidak bisa dibatalkan.' + LK.CATATAN_HAPUS, 'Hapus struk', function () {
+      call('posHapus', { nos: [no] }).then(LK.selesaiHapus).catch(gagal);
+    });
+  },
+  hapusSemua: function () {
+    var r = S.lk, R = r.ringkas;
+    var bln = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    var periode = r.mode === 'bulanan' ? bln[Number(r.periode.slice(5, 7)) - 1] + ' ' + r.periode.slice(0, 4) : tglID(r.periode);
+    UI.open('Hapus semua transaksi', '<p>Semua struk <b>' + esc(periode) + '</b> · <b>' + esc(r.kasir || 'semua kasir') + '</b> akan <b>dihapus permanen</b>: ' + (R.jumlah + R.void) + ' struk (total ' + rp(R.total) + (R.void ? ', termasuk ' + R.void + ' void' : '') + '). Tidak bisa dibatalkan.</p>' + LK.CATATAN_HAPUS +
+      '<div class="field" style="margin-top:12px"><label for="lkKonf">Ketik <b>HAPUS</b> untuk melanjutkan</label><input id="lkKonf" autocomplete="off" oninput="$(\'lkHapusOk\').disabled=this.value.trim().toUpperCase()!==\'HAPUS\'"></div>' +
+      '<div class="modal-foot"><button class="btn" onclick="UI.close()">Batal</button><button class="btn btn-danger" id="lkHapusOk" disabled onclick="LK.doHapusSemua()">Hapus semua</button></div>');
+  },
+  doHapusSemua: function () {
+    var f = S.last.lk;
+    call('posHapus', { semua: true, mode: f.mode, tanggal: f.tanggal, bulan: f.bulan, kasir: f.kasir, konfirmasi: val('lkKonf') }).then(function (h) { UI.close(); LK.selesaiHapus(h); }).catch(gagal);
+  },
+  selesaiHapus: function (h) {
+    UI.toast(h.jumlah + ' struk dihapus' + (h.jurnalKoreksi.length ? ', jurnal koreksi: ' + h.jurnalKoreksi.join(', ') : '') + (h.rekap.length ? ', rekap ' + h.rekap.join(', ') + ' dihitung ulang' : '') + '.');
+    LK.tampil();
   },
   csv: function () {
     var r = S.lk, rows = [['Laporan Kasir ' + r.mode, r.periode, r.kasir || 'Semua kasir'], []];

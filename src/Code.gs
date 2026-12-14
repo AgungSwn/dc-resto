@@ -64,6 +64,7 @@ var IZIN = {
   posDaftar: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
   posStruk: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
   posLaporan: ['KASIR', 'OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
+  posHapus: ['ADMIN'],
   jurnalSimpan: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalHapus: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalDaftar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
@@ -1342,6 +1343,63 @@ AKSI.posLaporan = function (d) {
     struk: bulanan ? [] : daftar,
     kasirList: rows_('PENGGUNA').map(function (u) { return { kode: String(u.Kode), nama: String(u.Nama) }; })
   };
+};
+
+/**
+ * Hapus transaksi POS (khusus Admin). Struk dan detailnya dihapus permanen; data lengkap disimpan di LOG.
+ * d = { nos: ['POS-000001', ...] }  atau  { semua: true, mode, tanggal | bulan, kasir, konfirmasi: 'HAPUS' }
+ * - struk VOID / belum tutup kasir: langsung dihapus
+ * - struk di rekap yang MENUNGGU konfirmasi: dikeluarkan dari rekap (rekap dihitung ulang)
+ * - struk yang omsetnya sudah DIJURNAL: dibuatkan jurnal koreksi (kebalikan), seperti void
+ */
+AKSI.posHapus = function (d, user) {
+  var trx;
+  if (d.semua) {
+    if (String(d.konfirmasi || '').trim().toUpperCase() !== 'HAPUS') throw new Error('Ketik HAPUS untuk menghapus semua transaksi.');
+    var bulanan = d.mode === 'bulanan';
+    var kunci = bulanan ? String(d.bulan || '').slice(0, 7) : String(d.tanggal || '').slice(0, 10);
+    if (!(bulanan ? /^\d{4}-\d{2}$/ : /^\d{4}-\d{2}-\d{2}$/).test(kunci)) throw new Error('Periode tidak valid.');
+    var kasir = String(d.kasir || '');
+    trx = rows_('POS_TRANSAKSI').filter(function (t) {
+      return String(t.Tanggal).slice(0, kunci.length) === kunci && (!kasir || String(t.OPR) === kasir);
+    });
+  } else {
+    var nos = (d.nos || []).map(String);
+    if (!nos.length) throw new Error('Pilih struk yang akan dihapus.');
+    trx = rows_('POS_TRANSAKSI').filter(function (t) { return nos.indexOf(String(t.No)) >= 0; });
+    if (trx.length !== nos.length) throw new Error('Struk tidak ditemukan.');
+  }
+  if (!trx.length) throw new Error('Tidak ada transaksi untuk dihapus.');
+  var noSet = {};
+  trx.forEach(function (t) { noSet[String(t.No)] = true; });
+  var detail = rows_('POS_DETAIL').filter(function (x) { return noSet[String(x.No)]; });
+  var jurnalKoreksi = [], rekapUbah = {}, dijurnal = [];
+  trx.forEach(function (t) {
+    if (t.Status === 'VOID' || !t.TanggalRekap) return;
+    var rk = rekapDariStruk_(String(t.No));
+    if (rk && rk.Status === 'MENUNGGU') rekapUbah[String(rk.ID)] = true;
+    else dijurnal.push(t);
+  });
+  // jurnal koreksi untuk omset yang sudah masuk Jurnal Umum
+  dijurnal.forEach(function (t) {
+    jurnalRekapStruk_([t], true).forEach(function (j) {
+      j.tanggal = hariIni_();
+      j.keterangan = 'HAPUS ' + t.No + ' (dihapus admin)';
+      j.sumber = 'POS_VOID';
+      j.ref = String(t.No);
+      jurnalKoreksi.push(tulisJurnal_(j, user));
+    });
+  });
+  log_(user, 'POS_HAPUS', { jumlah: trx.length, struk: trx.map(function (t) { var o = {}; SH.POS_TRANSAKSI.forEach(function (h) { o[h] = t[h]; }); return o; }),
+    detail: detail.map(function (x) { return [x.No, x.IDMenu, x.Nama, x.Qty, x.Harga, x.Subtotal]; }), jurnalKoreksi: jurnalKoreksi });
+  deleteRows_('POS_DETAIL', detail.map(function (x) { return x._row; }));
+  deleteRows_('POS_TRANSAKSI', trx.map(function (t) { return t._row; }));
+  // rekap yang belum dikonfirmasi dihitung ulang tanpa struk yang dihapus
+  Object.keys(rekapUbah).forEach(function (id) {
+    var rk = rows_('REKAP_KASIR').filter(function (r) { return String(r.ID) === id; })[0];
+    if (rk) susunUlangRekap_(rk, user, 'Struk dihapus admin');
+  });
+  return { jumlah: trx.length, jurnalKoreksi: jurnalKoreksi, rekap: Object.keys(rekapUbah) };
 };
 
 /** Batalkan rekap yang belum dikonfirmasi: struk kembali "belum tutup kasir" dan bisa ditutup ulang. */

@@ -7,11 +7,15 @@
   --r:12px; --shadow:0 1px 2px rgba(43,47,38,.06),0 4px 14px rgba(43,47,38,.06);
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:Poppins,system-ui,sans-serif;font-size:14px;line-height:1.45}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Poppins,system-ui,sans-serif;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
 button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
 [hidden]{display:none!important}
 h1,h2,h3{margin:0;font-weight:600}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* angka rata kanan & sejajar: kolom isian uang, dan judul/total di atas-bawahnya sejajar dengan tepi kanan teks isian */
+input.money,input.angka{text-align:right;font-variant-numeric:tabular-nums}
+th.num.in,td.num.in{padding-right:23px}
+#lrTbl td,.neraca td{vertical-align:baseline}
 .muted{color:var(--muted)} .small{font-size:12px}
 .err{color:var(--red);min-height:20px;margin:8px 0 0;font-size:13px}
 

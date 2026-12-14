@@ -703,10 +703,10 @@ var JR = {
       '<div class="field" style="flex:0 1 200px"><label>Kelompok</label><select id="soKel">' + opt([['HALAL', 'Bahan baku (halal)'], ['ALKOHOL', 'Alkohol']], s.kelompok) + '</select></div>' +
       '<button class="btn" onclick="JR.muatStok()">Muat</button></div>' +
       (s.dariTemplate ? '<div class="notice" style="margin-top:12px">Daftar barang diambil dari opname terakhir. Isi qty lalu simpan.</div>' : '') +
-      '<div class="tbl-wrap" style="margin-top:12px"><table><tr><th style="min-width:200px">Nama barang</th><th style="min-width:90px">Satuan</th><th class="num" style="min-width:90px">Qty</th><th class="num" style="min-width:120px">Harga</th><th class="num">Total</th><th></th></tr>' +
+      '<div class="tbl-wrap" style="margin-top:12px"><table><tr><th style="min-width:200px">Nama barang</th><th style="min-width:90px">Satuan</th><th class="num in" style="min-width:90px">Qty</th><th class="num in" style="min-width:120px">Harga</th><th class="num">Total</th><th></th></tr>' +
       s.baris.map(function (b, i) {
         return '<tr><td><input id="soN' + i + '" value="' + esc(b.nama) + '"></td><td><input id="soS' + i + '" value="' + esc(b.satuan) + '"></td>' +
-          '<td><input id="soQ' + i + '" inputmode="decimal" value="' + esc(b.qty) + '" oninput="JR.totStok()"></td><td>' + moneyInput('soH' + i, b.harga).replace('oninput="', 'oninput="JR.totStok();') + '</td>' +
+          '<td><input id="soQ' + i + '" class="angka" inputmode="decimal" value="' + esc(b.qty) + '" oninput="JR.totStok()"></td><td>' + moneyInput('soH' + i, b.harga).replace('oninput="', 'oninput="JR.totStok();') + '</td>' +
           '<td class="num" id="soT' + i + '"></td><td><button class="icon-btn" aria-label="Hapus baris" onclick="JR.syncStok();JR.stok.baris.splice(' + i + ',1);JR.renderStok()">✕</button></td></tr>';
       }).join('') + '<tr class="sum"><td colspan="4"><button class="btn btn-sm" onclick="JR.syncStok();JR.stok.baris.push({nama:\'\',satuan:\'\',qty:\'\',harga:0});JR.renderStok()">' + IC.plus + ' Barang</button></td><td class="num" id="soTot"></td><td></td></tr></table></div>' +
       (can('stokSimpan') ? '<div class="row" style="margin-top:14px"><button class="btn btn-primary" onclick="JR.simpanStok()">Simpan stok opname</button></div>' : '') +
@@ -768,10 +768,10 @@ var KO = {
         '<span class="small muted">' + rk.struk.length + ' struk · tutup kasir oleh ' + esc(rk.dibuatOleh) + ' · ' + esc(rk.dibuatPada) + '</span></div>' +
         (rk.catatan ? '<div class="notice">' + esc(rk.catatan) + '</div>' : '') +
         (bisa && bantu ? '<div class="row" style="gap:12px;margin-bottom:12px">' + bantu + '</div>' : '') +
-        '<div class="tbl-wrap"><table class="jtab"><tr><th style="min-width:220px">Keterangan</th><th style="min-width:200px">Debit</th><th style="min-width:200px">Kredit</th><th class="num" style="min-width:130px">Jumlah</th><th></th></tr>' +
+        '<div class="tbl-wrap"><table class="jtab"><tr><th style="min-width:220px">Keterangan</th><th style="min-width:200px">Debit</th><th style="min-width:200px">Kredit</th><th class="num in" style="min-width:130px">Jumlah</th><th></th></tr>' +
         rk.edit.map(function (p, i) { return KO.baris(r, i, p, bisa); }).join('') +
         '<tr class="sum"><td colspan="3">' + (bisa ? '<button class="btn btn-sm" onclick="KO.sync(' + r + ');S.ko[' + r + '].edit.push({keterangan:\'\',akunDebit:\'\',akunKredit:\'\',nominal:0,kontakDebit:\'\',kontakKredit:\'\'});KO.render()">' + IC.plus + ' Baris</button>' : '') + '</td>' +
-        '<td class="num" id="koTot' + r + '"></td><td></td></tr></table></div>' +
+        '<td class="num in" id="koTot' + r + '"></td><td></td></tr></table></div>' +
         (bisa ? '<div class="field" style="margin-top:12px"><label>Catatan penyesuaian (opsional)</label><input id="koCat' + r + '" placeholder="mis. kas kurang 5.000, potongan QRIS 0,7%"></div>' +
           '<div class="row" style="margin-top:12px"><button class="btn btn-primary" onclick="KO.konfirmasi(' + r + ')">Konfirmasi &amp; jurnal</button>' +
           '<button class="btn" onclick="KO.muat()">Kembalikan ke angka sistem</button>' +
@@ -1178,7 +1178,7 @@ var SET = {
     var ak = S.boot.akun.filter(function (a) { return a.pos === 'NERACA'; }).map(function (a) { return [a.kode, a.kode + ' · ' + a.nama + ' (' + a.normal + ')']; });
     S.saldoMulai = mulai || S.saldoMulai;
     $('setBody').innerHTML = '<p class="small muted" style="margin-top:0">Saldo awal per tanggal mulai buku <b>' + tglID(S.saldoMulai) + '</b>. Isi sesuai saldo normal akun (positif). Untuk piutang, hutang usaha dan saham, isi per kontak supaya buku pembantu cocok.</p>' +
-      '<div class="tbl-wrap"><table><tr><th style="min-width:260px">Akun</th><th style="min-width:160px">Kontak (opsional)</th><th class="num" style="min-width:150px">Saldo</th><th></th></tr>' +
+      '<div class="tbl-wrap"><table><tr><th style="min-width:260px">Akun</th><th style="min-width:160px">Kontak (opsional)</th><th class="num in" style="min-width:150px">Saldo</th><th></th></tr>' +
       S.saldo.map(function (s, i) {
         return '<tr><td><select id="saA' + i + '"' + (ro ? ' disabled' : '') + ' onchange="SET.totSaldo()"><option value="">— pilih —</option>' + opt(ak, s.kode) + '</select></td><td><select id="saK' + i + '"' + (ro ? ' disabled' : '') + '>' + opt(JR.kontakOpts(), s.kontak) + '</select></td>' +
           '<td>' + moneyInput('saS' + i, s.saldo).replace('oninput="', 'oninput="SET.totSaldo();') + '</td><td>' + (ro ? '' : '<button class="icon-btn" aria-label="Hapus baris" onclick="SET.syncSaldo();S.saldo.splice(' + i + ',1);SET.renderSaldo()">✕</button>') + '</td></tr>';

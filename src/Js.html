@@ -400,7 +400,7 @@ var POS = {
   },
   lukis: function (st, p, F, logo) {
     var W = 460, M = 18, X = M + 24, R = W - M - 24, sk = 2.5;
-    var C = { bg: '#EEF0EA', kartu: '#FFFFFF', hijau: '#3B4A22', hijau2: '#556B2F', muda: '#EDF1E4', teks: '#1F2418', abu: '#6B7066', garis: '#D9DCD3', perak: '#C9CDD2' };
+    var C = { bg: '#EEF0EA', kartu: '#FFFFFF', hijau: '#3B4A22', hijau2: '#556B2F', muda: '#E3EBD3', tepi: '#C5D4A6', teks: '#1F2418', abu: '#6B7066', garis: '#D9DCD3', perak: '#C9CDD2' };
     var cv = document.createElement('canvas'), cx = cv.getContext('2d');
     var font = function (w, s) { cx.font = w + ' ' + s + 'px ' + F; };
     var bungkus = function (t, maks) {
@@ -426,10 +426,10 @@ var POS = {
     var HEAD = 250;
     tambah(HEAD, function (y0) {
       cx.save(); cx.beginPath(); cx.moveTo(M, y0 + HEAD); cx.lineTo(M, y0 + 22); cx.arcTo(M, y0, M + 22, y0, 22); cx.lineTo(W - M - 22, y0); cx.arcTo(W - M, y0, W - M, y0 + 22, 22); cx.lineTo(W - M, y0 + HEAD); cx.closePath();
-      var g = cx.createLinearGradient(0, y0, 0, y0 + HEAD); g.addColorStop(0, C.hijau2); g.addColorStop(1, C.hijau); cx.fillStyle = g; cx.fill(); cx.restore();
-      if (logo) { cx.save(); cx.beginPath(); cx.arc(W / 2, y0 + 78, 54, 0, Math.PI * 2); cx.fillStyle = '#fff'; cx.globalAlpha = .12; cx.fill(); cx.restore(); cx.drawImage(logo, W / 2 - 50, y0 + 28, 100, 100); }
-      cx.textAlign = 'center'; cx.fillStyle = '#fff'; font('700', 30); cx.fillText(p.NAMA_RESTO || 'Dive Center Resto', W / 2, y0 + 168);
-      cx.fillStyle = C.perak; font('400', 20); cx.fillText(p.ALAMAT || '', W / 2, y0 + 196);
+      cx.fillStyle = C.muda; cx.fill(); cx.restore();
+      if (logo) { cx.save(); cx.beginPath(); cx.arc(W / 2, y0 + 78, 54, 0, Math.PI * 2); cx.fillStyle = '#fff'; cx.globalAlpha = .7; cx.fill(); cx.restore(); cx.drawImage(logo, W / 2 - 50, y0 + 28, 100, 100); }
+      cx.textAlign = 'center'; cx.fillStyle = C.hijau; font('700', 30); cx.fillText(p.NAMA_RESTO || 'Dive Center Resto', W / 2, y0 + 168);
+      cx.fillStyle = C.hijau2; font('400', 20); cx.fillText(p.ALAMAT || '', W / 2, y0 + 196);
       if (p.TAGLINE) { font('500', 13); cx.letterSpacing = '3px'; cx.fillText(String(p.TAGLINE).toUpperCase(), W / 2, y0 + 224); cx.letterSpacing = '0px'; }
     });
     y += 22;
@@ -484,11 +484,14 @@ var POS = {
     // 2) gambar
     cv.width = W * sk; cv.height = H * sk; cx.scale(sk, sk); cx.textBaseline = 'alphabetic';
     cx.fillStyle = C.bg; cx.fillRect(0, 0, W, H);
-    cx.save(); cx.shadowColor = 'rgba(30,36,22,.16)'; cx.shadowBlur = 24; cx.shadowOffsetY = 6; cx.fillStyle = C.kartu;
-    cx.beginPath(); cx.moveTo(M, M + 22); cx.arcTo(M, M, M + 22, M, 22); cx.lineTo(W - M - 22, M); cx.arcTo(W - M, M, W - M, M + 22, 22); cx.lineTo(W - M, bawah);
-    for (var zx = W - M, n = 0; zx > M; zx -= 12, n++) cx.lineTo(Math.max(M, zx - 6), bawah + (n % 2 ? 0 : 9)), cx.lineTo(Math.max(M, zx - 12), bawah);
-    cx.closePath(); cx.fill(); cx.restore();
+    var kartu = function () {
+      cx.beginPath(); cx.moveTo(M, M + 22); cx.arcTo(M, M, M + 22, M, 22); cx.lineTo(W - M - 22, M); cx.arcTo(W - M, M, W - M, M + 22, 22); cx.lineTo(W - M, bawah);
+      for (var zx = W - M, n = 0; zx > M; zx -= 12, n++) cx.lineTo(Math.max(M, zx - 6), bawah + (n % 2 ? 0 : 9)), cx.lineTo(Math.max(M, zx - 12), bawah);
+      cx.closePath();
+    };
+    cx.save(); cx.shadowColor = 'rgba(30,36,22,.14)'; cx.shadowBlur = 20; cx.shadowOffsetY = 5; cx.fillStyle = C.kartu; kartu(); cx.fill(); cx.restore();
     langkah.forEach(function (f) { f(); });
+    cx.save(); kartu(); cx.strokeStyle = C.tepi; cx.lineWidth = 4; cx.lineJoin = 'round'; cx.stroke(); cx.restore(); // tepi hijau muda
     if (st.status === 'VOID') { cx.save(); cx.translate(W / 2, H / 2); cx.rotate(-0.4); cx.textAlign = 'center'; cx.fillStyle = 'rgba(178,34,34,.22)'; font('700', 110); cx.fillText('VOID', 0, 30); cx.restore(); }
 
     var url = cv.toDataURL('image/png'), nama = 'struk-' + st.no + '.png';

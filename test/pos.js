@@ -1,0 +1,40 @@
+// Uji POS lengkap: nomor meja, nama pelanggan, metode bayar, uang diterima & kembalian
+const path = require('path');
+const { createGas } = require('./gasmock');
+let gagal = 0;
+const cek = (nama, cond, info) => { console.log((cond ? 'OK   ' : 'GAGAL') + ' ' + nama + (info !== undefined ? ' → ' + JSON.stringify(info) : '')); if (!cond) gagal++; };
+
+const gas = createGas(path.join(__dirname, '..', 'src', 'Code.gs'));
+gas.call('setup');
+// sheet lama: judul kolom POS_TRANSAKSI belum punya NamaPelanggan
+const pos = gas.ss.getSheetByName('POS_TRANSAKSI');
+pos.data[0] = pos.data[0].slice(0, 22);
+gas.run("PropertiesService.getScriptProperties().setProperty('SKEMA_POS', '1')");
+const tok = (p) => gas.call('masukTanpaLogin', [p]).data.token;
+const ADM = tok('ADMIN'), KSR = tok('KASIR');
+const api = (t, action, data) => gas.call('api', [{ token: t, action, data: data || {} }]);
+const ok = (t, a, d) => { const r = api(t, a, d); if (!r.ok) throw new Error(a + ': ' + r.error); return r.data; };
+cek('Sheet lama mendapat judul kolom NamaPelanggan', pos.data[0][22] === 'NamaPelanggan', pos.data[0].slice(20));
+
+ok(ADM, 'pengaturanSimpan', { MULAI_BUKU: '2026-01-01', TARIF_PB1: 0, TARIF_SERVICE: 0 });
+ok(ADM, 'menuSimpan', { nama: 'Nasi Goreng', harga: 45000, kelompok: 'HALAL' });
+const id = ok(ADM, 'bootstrap').menu[0].id;
+
+const s1 = ok(KSR, 'posSimpan', { items: [{ id, qty: 1 }], metode: 'TUNAI', dibayar: 100000, meja: ' 7 ', namaPelanggan: 'Budi' });
+cek('Struk tunai: meja, nama, dibayar, kembalian', s1.meja === '7' && s1.namaPelanggan === 'Budi' && s1.dibayar === 100000 && s1.kembali === 55000, s1);
+cek('Uang kurang ditolak', !api(KSR, 'posSimpan', { items: [{ id, qty: 1 }], metode: 'TUNAI', dibayar: 40000 }).ok);
+const s2 = ok(KSR, 'posSimpan', { items: [{ id, qty: 1 }], metode: 'QRIS', dibayar: 999999 });
+cek('QRIS: dibayar pas, tanpa kembalian', s2.dibayar === 45000 && s2.kembali === 0, s2);
+const s3 = ok(KSR, 'posSimpan', { items: [{ id, qty: 2 }], metode: 'TRANSFER', meja: 'VIP' });
+cek('Transfer tersimpan', s3.metode === 'TRANSFER' && s3.total === 90000 && s3.meja === 'VIP');
+cek('Struk dibuka ulang tetap memuat nama pelanggan', ok(KSR, 'posStruk', { no: s1.no }).namaPelanggan === 'Budi');
+const daftar = ok(KSR, 'posDaftar', {}).daftar;
+cek('Riwayat memuat nama pelanggan', daftar.some(t => t.no === s1.no && t.namaPelanggan === 'Budi'));
+
+const tk = ok(KSR, 'posTutupKasir', {});
+const rk = ok(ADM, 'posKonfirmasiDaftar', {}).menunggu.filter(r => r.id === tk.rekap)[0];
+const kas = rk.sistem.find(p => p.akunDebit === '112'), bank = rk.sistem.find(p => p.akunDebit === '113');
+cek('Tunai masuk Kas (112), QRIS + Transfer masuk Bank (113)', kas && kas.nominal === 45000 && bank && bank.nominal === 135000, rk.sistem);
+
+console.log(gagal ? '\n' + gagal + ' UJI POS GAGAL' : '\nSEMUA UJI POS LULUS');
+process.exit(gagal ? 1 : 0);

@@ -213,11 +213,20 @@ tr.click{cursor:pointer} tr.click:hover td{background:#F7F8F5}
 .spin{width:42px;height:42px;border:4px solid var(--silver-l);border-top-color:var(--moss);border-radius:50%;animation:sp 0.8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 
-/* Struk */
-.struk{font-family:'Courier New',monospace;font-size:12px;width:280px;margin:0 auto;background:#fff;color:#000;padding:10px}
-.struk .c{text-align:center} .struk .r{display:flex;justify-content:space-between;gap:8px}
+/* Struk: huruf struk Courier Prime (bukan Roboto / huruf sistem HP) */
+.struk{font-family:'Courier Prime','Courier New',Courier,monospace;font-size:14px;line-height:1.35;width:100%;max-width:340px;margin:0 auto;background:#fff;color:#000;padding:14px;border:1px solid var(--line);border-radius:6px;font-variant-numeric:tabular-nums}
+.struk .c{text-align:center;overflow-wrap:anywhere} .struk .r{display:flex;justify-content:space-between;gap:8px}
+.struk .r span:first-child{overflow-wrap:anywhere;white-space:pre-wrap} .struk .r span:last-child{white-space:nowrap}
+.struk .b{font-weight:700} .struk .big{font-size:1.2em}
 .struk hr{border:0;border-top:1px dashed #000;margin:6px 0}
 .struk svg{width:90px;height:90px}
+.struk-img{display:block;width:100%;max-width:340px;margin:0 auto;border:1px solid var(--line);border-radius:6px}
+.struk-aksi .btn{flex:1 1 auto}
+a.btn{text-decoration:none;color:inherit}
+.grid-meja{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px}
+.pay-info{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;font-size:13px}
+.quick .pas{border-color:var(--moss);color:var(--moss-d);font-weight:600}
+@page struk{margin:2mm}
 
 /* ---------- CETAK ---------- */
 @media (max-width:599px){.pct{display:none} #lrTbl th,.neraca th{white-space:normal} #lrTbl th,#lrTbl td,.neraca th,.neraca td{padding:8px 6px} .card{padding:14px}}
@@ -225,7 +234,10 @@ tr.click{cursor:pointer} tr.click:hover td{background:#F7F8F5}
 @media print{
   body.p-struk>*:not(#printArea){display:none!important}
   body.p-struk #printArea{display:block}
-  body.p-struk .struk{width:58mm;padding:0;font-size:10.5pt}
+  body.p-struk #printArea{page:struk}
+  body.p-struk .struk{width:54mm;max-width:none;padding:0;border:0;font-size:9.5pt}
+  body.p-struk .struk.w80{width:72mm;font-size:11pt}
+  body.p-struk .struk svg{width:70px;height:70px}
   body.p-lap .side,body.p-lap .top,body.p-lap .noprint,body.p-lap .modal,body.p-lap .toast{display:none!important}
   body.p-lap .shell{display:block}
   body.p-lap .view{padding:0}

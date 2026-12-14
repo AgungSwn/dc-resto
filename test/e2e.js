@@ -84,6 +84,13 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.click('#jManual button:has-text("Simpan jurnal")'); await idle(p);
   ok('Jurnal manual tersimpan', (await toast(p)).includes('JU-'));
   ok('Akun tetap terpilih untuk transaksi berikutnya', (await p.inputValue('#mfD')) === '141' && (await p.inputValue('#mfKet')) === '');
+  // transaksi sama (tanggal + akun + jumlah) → peringatan dobel
+  await p.fill('#mfKet', 'belanja pasar lagi'); await p.fill('#mfN', '300000'); await p.dispatchEvent('#mfN', 'input');
+  await p.click('#jManual button:has-text("Simpan jurnal")'); await idle(p);
+  ok('Peringatan kemungkinan transaksi dobel muncul', (await p.textContent('#modalBody')).includes('jumlah yang sama'));
+  await p.screenshot({ path: OUT + '/02c_peringatan_dobel.png' });
+  await confirmModal(p, 'Tetap simpan');
+  ok('Tetap simpan → jurnal tersimpan', (await toast(p)).includes('JU-'));
 
   // Pembelian alkohol kredit ke supplier
   await p.click('.subtabs button:has-text("Pembelian Alkohol")'); await idle(p);
@@ -101,7 +108,7 @@ fs.mkdirSync(OUT, { recursive: true });
   // Daftar jurnal
   await p.click('.subtabs button:has-text("Daftar jurnal")'); await idle(p);
   const nJ = await p.$$eval('#jHasil table.jtab tr', x => x.length - 1);
-  ok('Daftar jurnal: 1 baris per transaksi (7 transaksi)', nJ === 7, String(nJ));
+  ok('Daftar jurnal: 1 baris per transaksi (8 transaksi, termasuk 1 dobel yang tetap disimpan)', nJ === 8, String(nJ));
   ok('Kolom Debit/Kredit/Jumlah tampil', (await p.textContent('#jHasil table.jtab tr')).includes('Jumlah'));
   await p.screenshot({ path: OUT + '/03_daftar_jurnal_laptop.png', fullPage: true });
 

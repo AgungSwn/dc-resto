@@ -632,7 +632,7 @@ var JR = {
       UI.toast(r.pesan, r.galat.length > 0);
       return call('sinkronStatus', {}, true);
     }).then(function (st) {
-      S.boot.pengaturan.SINKRON_TERAKHIR = st.terakhir; S.boot.pengaturan.SINKRON_GALAT = st.galat.join('\n'); S.boot.pengaturan.SINKRON_STATUS = st.status;
+      S.boot.pengaturan.SINKRON_TERAKHIR = st.terakhir; S.boot.pengaturan.SINKRON_GALAT = st.galat.join('\n'); S.boot.pengaturan.SINKRON_STATUS = st.status; S.boot.pengaturan.SINKRON_DOBEL = st.dobel || '';
       App.go('jurnal');
     }).catch(gagal);
   },
@@ -650,7 +650,8 @@ var JR = {
     };
     return '<tr' + (j.kelompok === 'ALKOHOL' ? ' class="alk"' : '') + '><td style="white-space:nowrap">' + tglID(j.tanggal) + '<div class="small muted">' + esc(j.id) + '</div></td>' +
       '<td>' + esc(j.opr) + '<div class="small muted">' + esc(j.sumber.replace('_', ' ')) + '</div></td>' +
-      '<td>' + esc(j.keterangan) + (j.kelompok === 'ALKOHOL' ? ' ' + kelBadge('ALKOHOL') : '') + (j.ref ? '<div class="small muted">' + esc(j.ref) + '</div>' : '') + '</td>' +
+      '<td>' + esc(j.keterangan) + (j.kelompok === 'ALKOHOL' ? ' ' + kelBadge('ALKOHOL') : '') +
+        (j.mirip && j.mirip.length ? ' <span class="badge b-bad" title="Tanggal, akun, dan jumlah sama">Kemungkinan dobel: ' + esc(j.mirip.join(', ')) + '</span>' : '') + (j.ref ? '<div class="small muted">' + esc(j.ref) + '</div>' : '') + '</td>' +
       '<td>' + akun('D') + '</td><td>' + akun('K') + '</td><td class="num">' + nf(j.total) + '</td>' +
       '<td class="noprint" style="white-space:nowrap">' + (b.edit ? '<button class="btn btn-sm" onclick="JR.edit(\'' + esc(j.id) + '\')">Edit</button> ' : '') +
       (b.hapus ? '<button class="btn btn-sm btn-danger" onclick="JR.hapus(\'' + esc(j.id) + '\')">Hapus</button>' : '') + '</td></tr>';
@@ -724,6 +725,9 @@ var JR = {
     var f = S.jForm;
     var d = { id: f.id, tanggal: val('mfTgl'), keterangan: val('mfKet'), akunDebit: val('mfD'), akunKredit: val('mfK'), nominal: num(val('mfN')),
       kontakDebit: $('mfKDw').hidden ? '' : val('mfKD'), kontakKredit: $('mfKKw').hidden ? '' : val('mfKK'), kodeTx: val('mfTx') };
+    JR.kirimManual(f, d);
+  },
+  kirimManual: function (f, d) {
     call('jurnalSimpan', d).then(function (id) {
       UI.toast('Jurnal ' + id + ' tersimpan.');
       S.jRecent = ['<div class="small" style="padding:5px 0;border-bottom:1px dashed var(--line)"><b>' + esc(id) + '</b> · ' + tglID(d.tanggal) + ' · ' + esc(d.keterangan.toUpperCase()) + ' · ' + rp(d.nominal) + '</div>'].concat(S.jRecent || []).slice(0, 6);
@@ -731,7 +735,18 @@ var JR = {
       // seperti NPDC: tanggal & akun tetap, keterangan & jumlah dikosongkan untuk transaksi berikutnya
       S.jForm = f.id ? null : { id: '', tanggal: d.tanggal, keterangan: '', akunDebit: d.akunDebit, akunKredit: d.akunKredit, nominal: 0, kontakDebit: d.kontakDebit, kontakKredit: d.kontakKredit, kodeTx: '' };
       JR.renderManual(); if ($('mfKet')) $('mfKet').focus();
-    }).catch(gagal);
+    }).catch(function (e) {
+      var m = String((e && e.message) || e);
+      var i = m.indexOf('JURNAL_MIRIP ');
+      if (i < 0) return gagal(e);
+      var list = []; try { list = JSON.parse(m.slice(i + 13)); } catch (x) { }
+      UI.confirm('Kemungkinan transaksi dobel', 'Sudah ada jurnal dengan <b>tanggal, akun, dan jumlah yang sama</b>:<br>' +
+        list.map(function (x) { return '• <b>' + esc(x.id) + '</b> ' + esc(x.keterangan) + (x.sumber === 'SINKRON_GS' ? ' <span class="small muted">(dari GS)</span>' : ''); }).join('<br>') +
+        '<br><br>Tetap simpan transaksi ini?', 'Tetap simpan', function () {
+          var d2 = {}; Object.keys(d).forEach(function (k) { d2[k] = d[k]; }); d2.abaikanMirip = true;
+          JR.kirimManual(f, d2);
+        });
+    });
   },
   /* ---- penjualan harian ---- */
   renderHarian: function () {
@@ -961,6 +976,7 @@ VIEWS.jurnal = function () {
     if (ps.SINKRON_TERAKHIR) html += '<div class="notice noprint" id="jSinkron">Masa uji paralel: transaksi dari Google Sheet admin <b>DC RESTO 2026</b> (tab JURNAL) dikirim otomatis ke sini setiap 15 menit. ' +
       'Terakhir sinkron: <b>' + esc(ps.SINKRON_TERAKHIR) + '</b> WITA.' + (ps.SINKRON_STATUS === 'BERHENTI' ? ' <b>(sinkron otomatis dihentikan)</b>' : '') +
       (can('sinkronSekarang') ? ' <a href="#" onclick="JR.sinkron();return false">Sinkron sekarang</a>' : '') +
+      (ps.SINKRON_DOBEL ? '<div class="small" style="margin-top:6px"><b>Kemungkinan dobel</b> (diinput di GS dan di aplikasi): ' + esc(String(ps.SINKRON_DOBEL).split('\n').slice(0, 5).join(' · ')) + '</div>' : '') +
       (ps.SINKRON_GALAT ? '<div class="small" style="margin-top:6px">Baris yang dilewati: ' + esc(String(ps.SINKRON_GALAT).split('\n').slice(0, 5).join(' · ')) + '</div>' : '') + '</div>';
     html += periodeForm('j', f.dari, f.sampai, 'JR.daftar()',
       '<div class="field" style="flex:0 1 150px"><label>Kelompok</label><select id="jKel">' + opt([['', 'Semua'], ['HALAL', 'Halal (JU)'], ['ALKOHOL', 'Alkohol (AL)']], f.kelompok) + '</select></div>' +

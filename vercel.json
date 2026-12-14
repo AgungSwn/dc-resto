@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/build-vercel.js",
+  "installCommand": "npm install --omit=dev",
+  "outputDirectory": "dist",
+  "regions": ["sin1"],
+  "functions": {
+    "api/*.js": { "includeFiles": "{src/Code.gs,lib/**}", "maxDuration": 60 }
+  },
+  "crons": [{ "path": "/api/cron", "schedule": "15 16 * * *" }]
+}

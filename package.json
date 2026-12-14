@@ -1,16 +1,25 @@
 {
   "name": "dc-resto",
   "version": "1.0.0",
-  "description": "Aplikasi akuntansi Dive Center Resto (Nusa Penida): POS, Jurnal Umum, Buku Besar, Laba Rugi, Neraca. Google Apps Script + Google Sheet.",
+  "description": "Aplikasi akuntansi Dive Center Resto (Nusa Penida): POS, Jurnal Umum, Buku Besar, Laba Rugi, Neraca. Google Apps Script + Google Sheet, atau Vercel + Neon Postgres.",
   "private": true,
   "scripts": {
     "test": "node test/test.js src/Code.gs && node test/rekap.js && node test/sinkron.js && node test/satubaris.js && node test/menu.js",
     "test:e2e": "node test/e2e.js",
     "push": "clasp push",
-    "deploy": "clasp push && clasp deploy --description \"update\""
+    "deploy": "clasp push && clasp deploy --description \"update\"",
+    "test:vercel": "node test/vercel.js && node test/e2e-vercel.js",
+    "build:vercel": "node scripts/build-vercel.js",
+    "dev": "node scripts/dev-server.js"
   },
   "devDependencies": {
     "@google/clasp": "^2.4.2",
     "playwright": "^1.48.0"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

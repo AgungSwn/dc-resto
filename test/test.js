@@ -127,13 +127,14 @@ const trx = [
 const rek = C.jurnalRekapStruk_(trx, false);
 const ringkas = rek.map(r => r.kelompok + ' ' + r.keterangan + ' ' + r.baris.map(b => b.kode + ':' + (b.debit || 0) + '/' + (b.kredit || 0)).join(' '));
 console.log(ringkas.join('\n'));
-cek('Rekap: 5 jurnal (halal tunai, halal EDC, halal bon, alkohol tunai, alkohol EDC)', rek.length === 5, rek.length);
+cek('Rekap: 7 pasangan (omset per kelompok × cara bayar + PB1 terpisah)', rek.length === 7, rek.length);
+cek('Setiap jurnal rekap = 1 debit + 1 kredit', rek.every(r => r.baris.length === 2 && r.baris[0].debit > 0 && r.baris[1].kredit > 0));
 rek.forEach(r => { r.tanggal = '2026-06-10'; C.validasiJurnal_(r, peta); });
 cek('Semua jurnal rekap valid & seimbang', true);
-const htunai = rek.find(r => r.kelompok === 'HALAL' && /TUNAI/.test(r.keterangan));
+const htunai = rek.find(r => r.kelompok === 'HALAL' && /^OMSET TUNAI/.test(r.keterangan));
 cek('Halal tunai = 35.000 + 15.000', htunai.baris[0].debit === 50000, htunai.baris);
-const anon = rek.find(r => r.kelompok === 'ALKOHOL' && /EDC/.test(r.keterangan));
-cek('Alkohol non-tunai termasuk pajak ke 220', anon.baris.some(b => b.kode === '220' && b.kredit === 3500) && anon.baris[0].debit === 38500, anon.baris);
+const apb1 = rek.find(r => r.kelompok === 'ALKOHOL' && /^PB1/.test(r.keterangan));
+cek('PB1 alkohol non-tunai dicatat terpisah: 113 → 220 3.500', apb1.baris[0].kode === '113' && apb1.baris[1].kode === '220' && apb1.baris[1].kredit === 3500, apb1.baris);
 const balik = C.jurnalRekapStruk_([trx[0]], true);
 cek('Void → jurnal kebalikan', balik.length === 2 && balik[0].baris[0].kredit > 0, balik.map(b => b.baris));
 

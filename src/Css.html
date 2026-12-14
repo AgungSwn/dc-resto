@@ -124,6 +124,7 @@ tr.click{cursor:pointer} tr.click:hover td{background:#F7F8F5}
 .b-ok{background:var(--moss-xl);color:var(--moss-d)}
 .b-bad{background:var(--red-l);color:var(--red)}
 .b-warn{background:var(--amber-l);color:var(--amber)}
+.b-info{background:#E6EEF6;color:#2F5D86}
 .empty{text-align:center;padding:36px 16px;color:var(--muted)}
 .empty svg{width:42px;height:42px;color:var(--silver-d);margin-bottom:8px}
 .notice{background:var(--amber-l);color:var(--amber);border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:14px}
@@ -231,4 +232,13 @@ tr.click{cursor:pointer} tr.click:hover td{background:#F7F8F5}
   body.p-lap .card{box-shadow:none;padding:0}
   @page{margin:12mm}
 }
+
+/* daftar jurnal & konfirmasi: satu baris per transaksi (model NPDC) */
+.jtab td{vertical-align:top}
+.jtab tr.alk td{background:#F6F6F8}
+.akr{white-space:nowrap}
+.akk{display:inline-block;min-width:34px;color:var(--muted);border-right:1px solid var(--line);margin-right:6px;padding-right:6px}
+.pola{display:flex;flex-wrap:wrap;gap:6px}
+.pola button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:12px;font-family:inherit;cursor:pointer;color:var(--moss-d)}
+.pola button:hover{background:var(--moss-xl)}
 </style>

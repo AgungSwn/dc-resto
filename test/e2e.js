@@ -11,7 +11,7 @@ fs.mkdirSync(OUT, { recursive: true });
   gas.call('setup');
   gas.run('TANPA_LOGIN = false'); // uji alur login
   const html = buildPage(DIR);
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const errors = [];
   let fails = 0;
   const ok = (name, cond, info) => { console.log((cond ? 'OK   ' : 'GAGAL') + ' ' + name + (info ? ' → ' + info : '')); if (!cond) fails++; };
@@ -143,22 +143,29 @@ fs.mkdirSync(OUT, { recursive: true });
   // POS
   await p.click('#nav button[data-tab="pos"]'); await idle(p);
   await p.click('.mi:has-text("Nasi Goreng")'); await p.click('.mi:has-text("Kopi Bali")'); await p.click('.mi:has-text("Kopi Bali")'); await p.click('.mi:has-text("Bintang")');
-  await p.fill('#posMeja', '3');
+  await p.fill('#posMeja', '3'); await p.fill('#posNama', 'Budi');
   ok('Total keranjang 155.000', (await p.textContent('#cartTot')).includes('155.000'));
   ok('Foto tampil di kartu menu POS', (await p.$$('.mi img.ph')).length === 2);
   await p.screenshot({ path: OUT + '/04_pos_laptop.png' });
   await p.click('#btnBayar'); await p.fill('#payUang', '200000'); await p.dispatchEvent('#payUang', 'input');
   ok('Kembalian 45.000', (await p.textContent('#payKembali')).includes('45.000'));
-  await p.click('#modalBody button:has-text("Simpan & Cetak Struk")'); await idle(p);
+  await p.click('#modalBody button:has-text("Simpan & Struk")'); await idle(p);
   ok('Struk tampil', (await p.textContent('#modalBody')).includes('POS-000001'));
+  const isiStruk = await p.textContent('#modalBody .struk');
+  ok('Struk memuat meja, nama, uang & kembalian', isiStruk.includes('Meja 3') && isiStruk.includes('Budi') && isiStruk.includes('200.000') && isiStruk.includes('45.000'), isiStruk);
+  ok('Huruf struk Courier Prime, bukan Roboto', /Courier Prime/.test(await p.$eval('.struk', (e) => getComputedStyle(e).fontFamily)));
   await p.screenshot({ path: OUT + '/05_struk.png' });
+  await p.click('#modalBody button:has-text("Struk HP")'); await p.waitForSelector('#modalBody img.struk-img');
+  ok('Struk HP berupa gambar', (await p.$eval('#modalBody img.struk-img', (e) => e.naturalWidth)) > 500);
+  await p.screenshot({ path: OUT + '/05b_struk_hp.png' });
+  await p.click('#modalBody button:has-text("Kembali")');
   await p.click('#modalBody button:has-text("Selesai")');
   // transaksi bon
   await p.click('.mi:has-text("Flat White")'); await p.click('#btnBayar'); await p.click('#payGrid button[data-m="BON"]'); await p.selectOption('#payPlg', 'CS001');
-  await p.click('#modalBody button:has-text("Simpan & Cetak Struk")'); await idle(p); await p.click('#modalBody button:has-text("Selesai")');
+  await p.click('#modalBody button:has-text("Simpan & Struk")'); await idle(p); await p.click('#modalBody button:has-text("Selesai")');
   // transaksi void
   await p.click('.mi:has-text("Smoothie")'); await p.click('#btnBayar'); await p.click('#payGrid button[data-m="QRIS"]');
-  await p.click('#modalBody button:has-text("Simpan & Cetak Struk")'); await idle(p); await p.click('#modalBody button:has-text("Selesai")');
+  await p.click('#modalBody button:has-text("Simpan & Struk")'); await idle(p); await p.click('#modalBody button:has-text("Selesai")');
   await p.click('button:has-text("Riwayat transaksi")'); await idle(p);
   await p.click('#modalBody tr:has-text("POS-000003") button:has-text("Void")'); await p.fill('#voidAlasan', 'salah input'); await p.click('#modalBody button:has-text("Void struk")'); await idle(p);
   ok('Void sebelum rekap', (await toast(p)).includes('di-void'));
@@ -237,7 +244,12 @@ fs.mkdirSync(OUT, { recursive: true });
     await login(q, 'ADM', '123456');
     await q.screenshot({ path: OUT + '/10_' + nm + '_pos.png' });
     await q.click('.mi:has-text("Nasi Goreng")'); await q.click('.mi:has-text("Bintang")');
-    if (nm === 'hp_portrait') { await q.click('#posBar'); await q.waitForTimeout(350); await q.screenshot({ path: OUT + '/11_' + nm + '_keranjang.png' }); await q.click('.pos-close'); }
+    if (nm === 'hp_portrait') { await q.click('#posBar'); await q.waitForTimeout(350); await q.screenshot({ path: OUT + '/11_' + nm + '_keranjang.png' });
+      await q.click('#btnBayar'); await q.waitForTimeout(200); await q.screenshot({ path: OUT + '/11b_' + nm + '_bayar.png' });
+      await q.click('#payCepat button:nth-child(3)'); await q.click('#paySimpan'); await idle(q);
+      await q.screenshot({ path: OUT + '/11c_' + nm + '_struk.png' });
+      await q.click('#modalBody button:has-text("Struk HP")'); await q.waitForSelector('#modalBody img.struk-img'); await q.waitForTimeout(200);
+      await q.screenshot({ path: OUT + '/11d_' + nm + '_struk_gambar.png' }); await q.click('.modal-head button'); }
     await q.click('#nav button[data-tab="lr"]'); await idle(q);
     await q.screenshot({ path: OUT + '/12_' + nm + '_labarugi.png' });
     await q.click('#nav button[data-tab="jurnal"]'); await idle(q);

@@ -25,7 +25,7 @@ var SH = {
   MENU_FOTO: ['ID', 'Foto'],
   POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'OPR', 'Meja', 'KodePelanggan', 'SubHalal', 'SubAlkohol', 'Diskon',
     'NetHalal', 'NetAlkohol', 'PajakHalal', 'PajakAlkohol', 'ServHalal', 'ServAlkohol', 'Total', 'Metode',
-    'Dibayar', 'Kembali', 'Status', 'TanggalRekap', 'Catatan'],
+    'Dibayar', 'Kembali', 'Status', 'TanggalRekap', 'Catatan', 'NamaPelanggan'],
   POS_DETAIL: ['No', 'IDMenu', 'Nama', 'Kelompok', 'Qty', 'Harga', 'Subtotal', 'Catatan'],
   // Satu baris = satu transaksi (seperti NPDC): akun debit, akun kredit, jumlah.
   JURNAL: ['ID', 'Tanggal', 'OPR', 'Keterangan', 'AkunDebit', 'NamaDebit', 'KontakDebit', 'AkunKredit', 'NamaKredit',
@@ -239,6 +239,17 @@ function setup() {
 function ensureSetup_() {
   if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO') || !sheet_('REKAP_KASIR')) setup();
   if (PropertiesService.getScriptProperties().getProperty('JURNAL_SATU_BARIS') !== '1') migrasiJurnalSatuBaris();
+  if (PropertiesService.getScriptProperties().getProperty('SKEMA_POS') !== '2') lengkapiJudulKolom_('POS_TRANSAKSI');
+}
+
+/** Sheet lama: tambahkan judul kolom baru (mis. NamaPelanggan) di ujung kanan baris judul. */
+function lengkapiJudulKolom_(nama) {
+  var sh = sheet_(nama), head = SH[nama];
+  if (sh && sh.getLastRow() > 0) {
+    var ada = sh.getRange(1, 1, 1, head.length).getValues()[0];
+    head.forEach(function (h, i) { if (!ada[i]) sh.getRange(1, i + 1).setValues([[h]]); });
+  }
+  if (nama === 'POS_TRANSAKSI') PropertiesService.getScriptProperties().setProperty('SKEMA_POS', '2');
 }
 
 function pasangTriggerTutupKasir() {
@@ -939,6 +950,11 @@ AKSI.posSimpan = function (d, user) {
   var metode = String(d.metode || '');
   if (['TUNAI', 'EDC', 'QRIS', 'TRANSFER', 'BON'].indexOf(metode) < 0) throw new Error('Pilih metode bayar.');
   if (metode === 'BON' && !d.kodePelanggan) throw new Error('Bon wajib memilih pelanggan.');
+  var namaPlg = String(d.namaPelanggan || '').trim().slice(0, 60);
+  if (metode === 'BON' && !namaPlg) {
+    var k = rows_('KONTAK').filter(function (x) { return String(x.Kode) === String(d.kodePelanggan); })[0];
+    if (k) namaPlg = String(k.Nama);
+  }
   var dibayar = metode === 'TUNAI' ? rp_(d.dibayar) : hitung.total;
   if (metode === 'TUNAI' && dibayar < hitung.total) throw new Error('Uang diterima kurang dari total.');
   if (metode === 'BON') dibayar = 0;
@@ -946,10 +962,11 @@ AKSI.posSimpan = function (d, user) {
   var now = new Date();
   var trx = {
     No: no, Tanggal: Utilities.formatDate(now, TZ, 'yyyy-MM-dd'), Jam: Utilities.formatDate(now, TZ, 'HH:mm'), OPR: user.kode,
-    Meja: d.meja || '', KodePelanggan: d.kodePelanggan || '', SubHalal: subH, SubAlkohol: subA, Diskon: hitung.diskon,
+    Meja: String(d.meja || '').trim().slice(0, 20), KodePelanggan: d.kodePelanggan || '', SubHalal: subH, SubAlkohol: subA, Diskon: hitung.diskon,
     NetHalal: hitung.netH, NetAlkohol: hitung.netA, PajakHalal: hitung.pajakH, PajakAlkohol: hitung.pajakA,
     ServHalal: hitung.servH, ServAlkohol: hitung.servA, Total: hitung.total, Metode: metode, Dibayar: dibayar,
-    Kembali: metode === 'TUNAI' ? dibayar - hitung.total : 0, Status: metode === 'BON' ? 'BON' : 'LUNAS', TanggalRekap: '', Catatan: d.catatan || ''
+    Kembali: metode === 'TUNAI' ? dibayar - hitung.total : 0, Status: metode === 'BON' ? 'BON' : 'LUNAS', TanggalRekap: '', Catatan: d.catatan || '',
+    NamaPelanggan: namaPlg
   };
   append_('POS_TRANSAKSI', [trx]);
   append_('POS_DETAIL', detail.map(function (x) { x.No = no; return x; }));
@@ -973,6 +990,7 @@ function hitungStruk_(subH, subA, diskon, tarifPb1, tarifServ) {
 function strukDari_(t, detail) {
   return {
     no: t.No, tanggal: t.Tanggal, jam: t.Jam, opr: String(t.OPR), meja: t.Meja, pelanggan: String(t.KodePelanggan || ''),
+    namaPelanggan: String(t.NamaPelanggan || ''),
     items: detail.map(function (x) { return { nama: x.Nama, qty: Number(x.Qty), harga: Number(x.Harga), subtotal: Number(x.Subtotal), kelompok: x.Kelompok }; }),
     subtotal: Number(t.SubHalal) + Number(t.SubAlkohol), diskon: Number(t.Diskon),
     service: Number(t.ServHalal) + Number(t.ServAlkohol), pajak: Number(t.PajakHalal) + Number(t.PajakAlkohol),
@@ -1000,7 +1018,7 @@ AKSI.posDaftar = function (d) {
     }
     // rekap: '' (belum tutup kasir) · MENUNGGU (menunggu konfirmasi) · DIKONFIRMASI (sudah dijurnal)
     var rekap = !t.TanggalRekap ? '' : (statusRekap[String(t.No)] || 'DIKONFIRMASI');
-    return { no: String(t.No), jam: t.Jam, meja: t.Meja, pelanggan: String(t.KodePelanggan || ''), total: Number(t.Total), metode: t.Metode, status: t.Status, opr: String(t.OPR), rekap: rekap };
+    return { no: String(t.No), jam: t.Jam, meja: t.Meja, pelanggan: String(t.KodePelanggan || ''), namaPelanggan: String(t.NamaPelanggan || ''), total: Number(t.Total), metode: t.Metode, status: t.Status, opr: String(t.OPR), rekap: rekap };
   }).reverse();
   return { tanggal: tgl, daftar: daftar, ringkas: ringkas };
 };

@@ -2,7 +2,7 @@
 /* =========================================================
    DIVE CENTER RESTO — tampilan (client)
    ========================================================= */
-var S = { token: null, user: null, boot: null, tab: 'pos', sub: {}, cart: [], posKat: 'Semua', posCari: '', pos: { diskon: 0, meja: '', pelanggan: '', catatan: '' }, jForm: null, last: {} };
+var S = { token: null, user: null, boot: null, tab: 'pos', sub: {}, cart: [], posKat: 'Semua', posCari: '', pos: { diskon: 0, meja: '', nama: '', pelanggan: '', catatan: '' }, jForm: null, last: {} };
 
 /* ---------- Ikon (stroke SVG) ---------- */
 var IC = {
@@ -292,67 +292,158 @@ var POS = {
     var h = POS.hitung();
     S.pay = { metode: 'TUNAI' };
     var plg = S.boot.kontak.filter(function (k) { return k.jenis === 'CS' && k.aktif === 'YA'; });
-    var cepat = [h.total, Math.ceil(h.total / 50000) * 50000, Math.ceil(h.total / 100000) * 100000, Math.ceil(h.total / 100000) * 100000 + 100000]
-      .filter(function (v, i, a) { return a.indexOf(v) === i; });
+    var label = { TUNAI: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer', EDC: 'EDC / Kartu', BON: 'Bon' };
     UI.open('Pembayaran · ' + rp(h.total),
-      '<div class="pay-grid" id="payGrid">' + ['TUNAI', 'EDC', 'QRIS', 'TRANSFER', 'BON'].map(function (m) {
-        return '<button data-m="' + m + '" class="' + (m === 'TUNAI' ? 'on' : '') + '" onclick="POS.pilihMetode(\'' + m + '\')">' + (m === 'BON' ? 'Bon' : m.charAt(0) + m.slice(1).toLowerCase()).replace('Edc', 'EDC').replace('Qris', 'QRIS') + '</button>';
+      '<div class="pay-info">' + (S.pos.meja ? '<span>Meja <b>' + esc(S.pos.meja) + '</b></span>' : '<span class="muted">Tanpa nomor meja</span>') +
+      (S.pos.nama ? '<span>' + esc(S.pos.nama) + '</span>' : '') + '</div>' +
+      '<div class="pay-grid" id="payGrid">' + ['TUNAI', 'QRIS', 'TRANSFER', 'EDC', 'BON'].map(function (m) {
+        return '<button data-m="' + m + '" class="' + (m === 'TUNAI' ? 'on' : '') + '" onclick="POS.pilihMetode(\'' + m + '\')">' + label[m] + '</button>';
       }).join('') + '</div>' +
-      '<div id="payTunai" style="margin-top:14px"><div class="field"><label>Uang diterima</label>' + moneyInput('payUang', h.total) + '</div>' +
-      '<div class="quick">' + cepat.map(function (v) { return '<button class="btn btn-sm" onclick="$(\'payUang\').value=\'' + nf(v) + '\';POS.kembali()">' + nf(v) + '</button>'; }).join('') + '</div>' +
+      '<div id="payTunai" style="margin-top:14px"><div class="field"><label for="payUang">Uang diterima</label>' + moneyInput('payUang', h.total) + '</div>' +
+      '<div class="quick" id="payCepat">' + POS.nominal(h.total).map(function (v, i) {
+        return '<button class="btn btn-sm' + (i === 0 ? ' pas' : '') + '" onclick="POS.setUang(' + v + ')">' + (i === 0 ? 'Uang pas' : nf(v)) + '</button>';
+      }).join('') + '</div>' +
       '<p class="tot-line big" style="margin-top:12px"><span>Kembalian</span><span id="payKembali">' + rp(0) + '</span></p></div>' +
+      '<p id="payNonTunai" class="small muted" hidden style="margin-top:14px">Pastikan dana <b>' + rp(h.total) + '</b> sudah masuk sebelum menyimpan. Uang diterima dicatat pas, tanpa kembalian.</p>' +
       '<div id="payBon" hidden style="margin-top:14px"><div class="field"><label>Pelanggan (bon)</label><select id="payPlg"><option value="">— pilih pelanggan —</option>' + opt(plg.map(function (k) { return [k.kode, k.kode + ' · ' + k.nama]; }), S.pos.pelanggan) + '</select></div>' +
       (plg.length ? '' : '<p class="small muted">Belum ada pelanggan. Admin menambahkannya di Pengaturan › Kontak.</p>') + '</div>' +
-      '<div class="modal-foot"><button class="btn" onclick="UI.close()">Batal</button><button class="btn btn-primary" onclick="POS.simpan()">Simpan & Cetak Struk</button></div>');
+      '<div class="modal-foot"><button class="btn" onclick="UI.close()">Batal</button><button class="btn btn-primary" id="paySimpan" onclick="POS.simpan()">Simpan & Struk</button></div>');
     $('payUang').dataset.cb = 'POS.kembali';
     POS.kembali();
   },
+  /** Pilihan uang diterima: pas, lalu pembulatan ke pecahan rupiah yang umum. */
+  nominal: function (total) {
+    var out = [total];
+    [5000, 10000, 20000, 50000, 100000].forEach(function (p) { var v = Math.ceil(total / p) * p; if (v > total) out.push(v); });
+    [50000, 100000, 150000, 200000, 300000, 500000, 1000000].forEach(function (v) { if (v > total) out.push(v); });
+    out = out.filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+    return out.slice(0, 7);
+  },
+  setUang: function (v) { $('payUang').value = nf(v); POS.kembali(); },
   pilihMetode: function (m) {
     S.pay.metode = m;
     Array.prototype.forEach.call(document.querySelectorAll('#payGrid button'), function (b) { b.classList.toggle('on', b.dataset.m === m); });
-    $('payTunai').hidden = m !== 'TUNAI'; $('payBon').hidden = m !== 'BON';
+    $('payTunai').hidden = m !== 'TUNAI'; $('payBon').hidden = m !== 'BON'; $('payNonTunai').hidden = m === 'TUNAI' || m === 'BON';
+    POS.kembali();
   },
-  kembali: function () { var h = POS.hitung(); var k = num(val('payUang')) - h.total; $('payKembali').textContent = k >= 0 ? rp(k) : 'kurang ' + rp(-k); },
+  kembali: function () {
+    var h = POS.hitung(), k = num(val('payUang')) - h.total, el = $('payKembali');
+    el.textContent = k >= 0 ? rp(k) : 'kurang ' + rp(-k);
+    el.style.color = k >= 0 ? '' : 'var(--red)';
+    $('paySimpan').disabled = S.pay.metode === 'TUNAI' && k < 0;
+  },
   simpan: function () {
-    var d = { items: S.cart.map(function (c) { return { id: c.id, qty: c.qty }; }), diskon: S.pos.diskon, meja: val('posMeja'), catatan: '',
+    var d = { items: S.cart.map(function (c) { return { id: c.id, qty: c.qty }; }), diskon: S.pos.diskon, meja: S.pos.meja, namaPelanggan: S.pos.nama, catatan: '',
       metode: S.pay.metode, dibayar: num(val('payUang')), kodePelanggan: S.pay.metode === 'BON' ? val('payPlg') : '' };
     call('posSimpan', d).then(function (st) {
-      S.cart = []; S.pos.diskon = 0; UI.close(); POS.struk(st); VIEWS.pos();
+      S.cart = []; S.pos.diskon = 0; S.pos.meja = ''; S.pos.nama = ''; UI.close(); POS.struk(st); VIEWS.pos();
     }).catch(gagal);
   },
-  strukHTML: function (st) {
-    var p = S.boot.pengaturan;
-    return '<div class="struk"><div class="c">' + logoB(false) + '<div style="font-weight:700">' + esc(p.NAMA_RESTO) + '</div><div>' + esc(p.ALAMAT) + '</div><div>' + esc(p.TAGLINE || '') + '</div></div><hr>' +
-      '<div class="r"><span>' + esc(st.no) + '</span><span>' + esc(tglID(st.tanggal)) + ' ' + esc(st.jam) + '</span></div>' +
-      '<div class="r"><span>Kasir: ' + esc(st.opr) + '</span><span>' + (st.meja ? 'Meja ' + esc(st.meja) : '') + '</span></div><hr>' +
-      st.items.map(function (i) { return '<div>' + esc(i.nama) + '</div><div class="r"><span>' + i.qty + ' x ' + nf(i.harga) + '</span><span>' + nf(i.subtotal) + '</span></div>'; }).join('') + '<hr>' +
-      '<div class="r"><span>Subtotal</span><span>' + nf(st.subtotal) + '</span></div>' +
-      (st.diskon ? '<div class="r"><span>Discount</span><span>-' + nf(st.diskon) + '</span></div>' : '') +
-      (st.service ? '<div class="r"><span>Service</span><span>' + nf(st.service) + '</span></div>' : '') +
-      (st.pajak ? '<div class="r"><span>Tax (PB1)</span><span>' + nf(st.pajak) + '</span></div>' : '') +
-      '<div class="r" style="font-weight:700;font-size:1.15em"><span>TOTAL</span><span>' + nf(st.total) + '</span></div>' +
-      '<div class="r"><span>' + esc(st.metode) + (st.pelanggan ? ' ' + esc(st.pelanggan) : '') + '</span><span>' + nf(st.dibayar) + '</span></div>' +
-      (st.kembali ? '<div class="r"><span>Change</span><span>' + nf(st.kembali) + '</span></div>' : '') +
-      (st.status === 'VOID' ? '<div class="c" style="font-weight:700">*** VOID ***</div>' : '') +
-      '<hr><div class="c">' + esc(p.CATATAN_STRUK || '') + '</div></div>';
+  /** Isi struk sebagai baris-baris teks; dipakai struk layar, gambar HP, dan cetak. */
+  baris: function (st) {
+    var p = S.boot.pengaturan, L = [];
+    var tambah = function (kiri, kanan, gaya) { L.push({ l: kiri || '', r: kanan || '', g: gaya || '' }); };
+    tambah(p.NAMA_RESTO, '', 'c b'); if (p.ALAMAT) tambah(p.ALAMAT, '', 'c'); if (p.TAGLINE) tambah(p.TAGLINE, '', 'c');
+    tambah('', '', 'hr');
+    tambah(st.no, tglID(st.tanggal) + ' ' + st.jam);
+    tambah('Kasir: ' + st.opr, st.meja ? 'Meja ' + st.meja : '');
+    if (st.namaPelanggan) tambah('Tamu: ' + st.namaPelanggan, '');
+    tambah('', '', 'hr');
+    st.items.forEach(function (i) { tambah(i.nama, ''); tambah('  ' + i.qty + ' x ' + nf(i.harga), nf(i.subtotal)); });
+    tambah('', '', 'hr');
+    tambah('Subtotal', nf(st.subtotal));
+    if (st.diskon) tambah('Diskon', '-' + nf(st.diskon));
+    if (st.service) tambah('Service', nf(st.service));
+    if (st.pajak) tambah('PB1', nf(st.pajak));
+    tambah('TOTAL', nf(st.total), 'b big');
+    var met = { TUNAI: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer', EDC: 'EDC / Kartu', BON: 'Bon' }[st.metode] || st.metode;
+    if (st.metode === 'BON') tambah('Bon ' + (st.pelanggan || ''), nf(st.total));
+    else tambah('Bayar (' + met + ')', nf(st.dibayar));
+    if (st.metode === 'TUNAI') tambah('Kembali', nf(st.kembali), 'b');
+    if (st.status === 'VOID') tambah('*** VOID ***', '', 'c b');
+    tambah('', '', 'hr');
+    tambah(p.CATATAN_STRUK || 'Terima kasih', '', 'c');
+    return L;
+  },
+  strukHTML: function (st, lebar) {
+    return '<div class="struk' + (lebar ? ' w' + lebar : '') + '"><div class="c">' + logoB(false) + '</div>' + POS.baris(st).map(function (x) {
+      if (x.g === 'hr') return '<hr>';
+      var cls = x.g.split(' ').filter(String).join(' ');
+      return x.g.split(' ').indexOf('c') >= 0 ? '<div class="' + cls + '">' + esc(x.l) + '</div>'
+        : '<div class="r ' + cls + '"><span>' + esc(x.l) + '</span><span>' + esc(x.r) + '</span></div>';
+    }).join('') + '</div>';
   },
   struk: function (st) {
     S.lastStruk = st;
     UI.open('Struk ' + st.no, POS.strukHTML(st) +
-      '<div class="modal-foot"><button class="btn" onclick="POS.wa()">' + IC.wa + ' WhatsApp</button><button class="btn" onclick="POS.cetak()">' + IC.print + ' Cetak / PDF</button><button class="btn btn-primary" onclick="UI.close()">Selesai</button></div>');
+      '<div class="modal-foot struk-aksi"><button class="btn" onclick="POS.gambar()">' + IC.wa + ' Struk HP (gambar)</button>' +
+      '<button class="btn" onclick="POS.wa()">WhatsApp teks</button>' +
+      '<button class="btn" onclick="POS.cetak(58)">' + IC.print + ' Cetak 58 mm</button>' +
+      '<button class="btn" onclick="POS.cetak(80)">' + IC.print + ' Cetak 80 mm / PDF</button>' +
+      '<button class="btn btn-primary" onclick="UI.close()">Selesai</button></div>');
   },
-  cetak: function () {
-    $('printArea').innerHTML = POS.strukHTML(S.lastStruk);
+  cetak: function (lebar) {
+    $('printArea').innerHTML = POS.strukHTML(S.lastStruk, lebar || 58);
     document.body.classList.add('p-struk');
     setTimeout(function () { window.print(); document.body.classList.remove('p-struk'); }, 80);
   },
+  /** Struk versi HP: gambar PNG (huruf struk Courier Prime) yang bisa disimpan / dibagikan. */
+  gambar: function () {
+    var st = S.lastStruk, font = '"Courier Prime", "Courier New", Courier, monospace';
+    var siap = document.fonts && document.fonts.load ? Promise.all([document.fonts.load('22px "Courier Prime"'), document.fonts.load('bold 22px "Courier Prime"')]).catch(function () { }) : Promise.resolve();
+    siap.then(function () {
+      var W = 576, pad = 28, fs = 22, lh = 30, sk = 2;
+      var cv = document.createElement('canvas'), cx = cv.getContext('2d');
+      cx.font = fs + 'px ' + font;
+      var cw = cx.measureText('M').width, kol = Math.floor((W - pad * 2) / cw);
+      var potong = function (s, n) { var out = []; s = String(s); while (s.length > n) { var i = s.lastIndexOf(' ', n); if (i <= 0) i = n; out.push(s.slice(0, i)); s = s.slice(i).replace(/^ /, ''); } out.push(s); return out; };
+      var plan = [];
+      POS.baris(st).forEach(function (x) {
+        var g = x.g.split(' '), big = g.indexOf('big') >= 0, b = g.indexOf('b') >= 0, c = g.indexOf('c') >= 0;
+        if (x.g === 'hr') return plan.push({ hr: true });
+        var n = big ? Math.floor(kol / 1.25) : kol;
+        if (c) return potong(x.l, n).forEach(function (t) { plan.push({ l: t, c: true, b: b, big: big }); });
+        var ruang = n - x.r.length - 1, kiri = potong(x.l, Math.max(8, ruang));
+        kiri.forEach(function (t, i) { plan.push({ l: t, r: i === kiri.length - 1 ? x.r : '', b: b, big: big }); });
+      });
+      var H = pad * 2 + plan.reduce(function (s, x) { return s + (x.hr ? lh * 0.7 : x.big ? lh * 1.3 : lh); }, 0);
+      cv.width = W * sk; cv.height = H * sk; cx.scale(sk, sk);
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); cx.fillStyle = '#000'; cx.strokeStyle = '#000'; cx.textBaseline = 'middle';
+      var y = pad;
+      plan.forEach(function (x) {
+        if (x.hr) { cx.setLineDash([6, 5]); cx.beginPath(); cx.moveTo(pad, y + lh * 0.35); cx.lineTo(W - pad, y + lh * 0.35); cx.stroke(); y += lh * 0.7; return; }
+        var h = x.big ? lh * 1.3 : lh;
+        cx.font = (x.b ? 'bold ' : '') + (x.big ? Math.round(fs * 1.25) : fs) + 'px ' + font;
+        if (x.c) { cx.textAlign = 'center'; cx.fillText(x.l, W / 2, y + h / 2); }
+        else { cx.textAlign = 'left'; cx.fillText(x.l, pad, y + h / 2); if (x.r) { cx.textAlign = 'right'; cx.fillText(x.r, W - pad, y + h / 2); } }
+        y += h;
+      });
+      var url = cv.toDataURL('image/png'), nama = 'struk-' + st.no + '.png';
+      S.strukPng = { url: url, nama: nama, cv: cv };
+      UI.open('Struk HP · ' + st.no, '<p class="small muted" style="margin-top:0">Tekan lama gambar untuk menyimpan atau membagikan, atau pakai tombol di bawah.</p>' +
+        '<img class="struk-img" src="' + url + '" alt="Struk ' + esc(st.no) + '">' +
+        '<div class="modal-foot"><button class="btn" onclick="POS.struk(S.lastStruk)">Kembali</button>' +
+        '<a class="btn" href="' + url + '" download="' + esc(nama) + '">Unduh gambar</a>' +
+        (navigator.share ? '<button class="btn btn-primary" onclick="POS.bagikan()">Bagikan</button>' : '') + '</div>');
+    });
+  },
+  bagikan: function () {
+    var g = S.strukPng;
+    g.cv.toBlob(function (blob) {
+      var f = new File([blob], g.nama, { type: 'image/png' });
+      var data = navigator.canShare && navigator.canShare({ files: [f] }) ? { files: [f], title: g.nama } : { title: g.nama, text: POS.teks(S.lastStruk) };
+      navigator.share(data).catch(function (e) { if (e && e.name !== 'AbortError') UI.toast('Tidak bisa membagikan dari sini. Tekan lama gambar, lalu Bagikan.', true); });
+    }, 'image/png');
+  },
+  teks: function (st) {
+    return POS.baris(st).map(function (x) {
+      if (x.g === 'hr') return '----------------';
+      var t = x.l + (x.r ? '  ' + x.r : '');
+      return x.g.split(' ').indexOf('b') >= 0 && t ? '*' + t + '*' : t;
+    }).join('\n');
+  },
   wa: function () {
-    var st = S.lastStruk, p = S.boot.pengaturan;
-    var t = '*' + p.NAMA_RESTO + '*\n' + p.ALAMAT + '\n' + st.no + ' · ' + tglID(st.tanggal) + ' ' + st.jam + '\n----------------\n' +
-      st.items.map(function (i) { return i.qty + 'x ' + i.nama + '  ' + nf(i.subtotal); }).join('\n') + '\n----------------\n' +
-      (st.diskon ? 'Discount -' + nf(st.diskon) + '\n' : '') + (st.service ? 'Service ' + nf(st.service) + '\n' : '') + (st.pajak ? 'Tax ' + nf(st.pajak) + '\n' : '') +
-      '*TOTAL Rp ' + nf(st.total) + '*\n' + st.metode + '\n\n' + (p.CATATAN_STRUK || '');
-    window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+    window.open('https://wa.me/?text=' + encodeURIComponent(POS.teks(S.lastStruk)), '_blank');
   },
   riwayat: function () {
     call('posDaftar', { tanggal: val('posTgl') || today() }).then(function (r) {
@@ -361,7 +452,7 @@ var POS = {
         '<div class="stat"><div class="lbl">Tunai · Non-tunai · Bon</div><div class="val small" style="font-size:13px">' + nf(r.ringkas.tunai) + ' · ' + nf(r.ringkas.nontunai) + ' · ' + nf(r.ringkas.bon) + '</div></div></div>' +
         (r.daftar.length ? '<div class="tbl-wrap"><table><tr><th>No</th><th>Jam</th><th>Meja</th><th>Metode</th><th class="num">Total</th><th>Status</th><th></th></tr>' +
           r.daftar.map(function (t) {
-            return '<tr><td>' + esc(t.no) + '</td><td>' + esc(t.jam) + '</td><td>' + esc(t.meja) + '</td><td>' + esc(t.metode) + (t.pelanggan ? ' ' + esc(t.pelanggan) : '') + '</td><td class="num">' + nf(t.total) + '</td>' +
+            return '<tr><td>' + esc(t.no) + '</td><td>' + esc(t.jam) + '</td><td>' + esc(t.meja) + (t.namaPelanggan ? '<div class="small muted">' + esc(t.namaPelanggan) + '</div>' : '') + '</td><td>' + esc(t.metode) + (t.pelanggan ? ' ' + esc(t.pelanggan) : '') + '</td><td class="num">' + nf(t.total) + '</td>' +
               '<td>' + (t.status === 'VOID' ? '<span class="badge b-bad">VOID</span>' : (t.rekap === 'DIKONFIRMASI' ? '<span class="badge b-ok">Dijurnal</span>' : t.rekap === 'MENUNGGU' ? '<span class="badge b-info">Menunggu konfirmasi</span>' : '<span class="badge b-warn">Belum tutup kasir</span>')) + '</td>' +
               '<td style="white-space:nowrap"><button class="btn btn-sm" onclick="POS.lihat(\'' + esc(t.no) + '\')">Struk</button>' +
               (t.status !== 'VOID' && can('posVoid') ? ' <button class="btn btn-sm btn-danger" onclick="POS.void(\'' + esc(t.no) + '\')">Void</button>' : '') + '</td></tr>';
@@ -407,7 +498,8 @@ VIEWS.pos = function () {
     '<div class="chips">' + kat.map(function (k, i) { return '<button class="' + (S.posKat === k ? 'on' : '') + '" onclick="S.posKat=S.katList[' + i + '];VIEWS.pos()">' + esc(k) + '</button>'; }).join('') + '</div>' +
     '<div class="menu-grid" id="menuGrid"></div></div>' +
     '<div class="cart" id="cart"><div class="card-head" style="margin:0"><h3>Pesanan</h3><button class="icon-btn pos-close" aria-label="Tutup keranjang" onclick="$(\'cart\').classList.remove(\'open\')">✕</button></div>' +
-    '<div class="field"><label for="posMeja">Meja / nama tamu</label><input id="posMeja" value="' + esc(S.pos.meja) + '" oninput="S.pos.meja=this.value"></div>' +
+    '<div class="grid-meja"><div class="field"><label for="posMeja">No. meja</label><input id="posMeja" maxlength="20" placeholder="mis. 5" value="' + esc(S.pos.meja) + '" oninput="S.pos.meja=this.value"></div>' +
+    '<div class="field"><label for="posNama">Nama pelanggan</label><input id="posNama" maxlength="60" placeholder="opsional" value="' + esc(S.pos.nama) + '" oninput="S.pos.nama=this.value"></div></div>' +
     '<div class="cart-items" id="cartItems"></div>' +
     '<div class="field"><label>Diskon (Rp)</label>' + moneyInput('posDiskon', S.pos.diskon) + '</div>' +
     '<div id="cartTot"></div>' +
@@ -611,10 +703,10 @@ var JR = {
       '<div class="field" style="flex:0 1 200px"><label>Kelompok</label><select id="soKel">' + opt([['HALAL', 'Bahan baku (halal)'], ['ALKOHOL', 'Alkohol']], s.kelompok) + '</select></div>' +
       '<button class="btn" onclick="JR.muatStok()">Muat</button></div>' +
       (s.dariTemplate ? '<div class="notice" style="margin-top:12px">Daftar barang diambil dari opname terakhir. Isi qty lalu simpan.</div>' : '') +
-      '<div class="tbl-wrap" style="margin-top:12px"><table><tr><th style="min-width:200px">Nama barang</th><th style="min-width:90px">Satuan</th><th class="num" style="min-width:90px">Qty</th><th class="num" style="min-width:120px">Harga</th><th class="num">Total</th><th></th></tr>' +
+      '<div class="tbl-wrap" style="margin-top:12px"><table><tr><th style="min-width:200px">Nama barang</th><th style="min-width:90px">Satuan</th><th class="num in" style="min-width:90px">Qty</th><th class="num in" style="min-width:120px">Harga</th><th class="num">Total</th><th></th></tr>' +
       s.baris.map(function (b, i) {
         return '<tr><td><input id="soN' + i + '" value="' + esc(b.nama) + '"></td><td><input id="soS' + i + '" value="' + esc(b.satuan) + '"></td>' +
-          '<td><input id="soQ' + i + '" inputmode="decimal" value="' + esc(b.qty) + '" oninput="JR.totStok()"></td><td>' + moneyInput('soH' + i, b.harga).replace('oninput="', 'oninput="JR.totStok();') + '</td>' +
+          '<td><input id="soQ' + i + '" class="angka" inputmode="decimal" value="' + esc(b.qty) + '" oninput="JR.totStok()"></td><td>' + moneyInput('soH' + i, b.harga).replace('oninput="', 'oninput="JR.totStok();') + '</td>' +
           '<td class="num" id="soT' + i + '"></td><td><button class="icon-btn" aria-label="Hapus baris" onclick="JR.syncStok();JR.stok.baris.splice(' + i + ',1);JR.renderStok()">✕</button></td></tr>';
       }).join('') + '<tr class="sum"><td colspan="4"><button class="btn btn-sm" onclick="JR.syncStok();JR.stok.baris.push({nama:\'\',satuan:\'\',qty:\'\',harga:0});JR.renderStok()">' + IC.plus + ' Barang</button></td><td class="num" id="soTot"></td><td></td></tr></table></div>' +
       (can('stokSimpan') ? '<div class="row" style="margin-top:14px"><button class="btn btn-primary" onclick="JR.simpanStok()">Simpan stok opname</button></div>' : '') +
@@ -676,10 +768,10 @@ var KO = {
         '<span class="small muted">' + rk.struk.length + ' struk · tutup kasir oleh ' + esc(rk.dibuatOleh) + ' · ' + esc(rk.dibuatPada) + '</span></div>' +
         (rk.catatan ? '<div class="notice">' + esc(rk.catatan) + '</div>' : '') +
         (bisa && bantu ? '<div class="row" style="gap:12px;margin-bottom:12px">' + bantu + '</div>' : '') +
-        '<div class="tbl-wrap"><table class="jtab"><tr><th style="min-width:220px">Keterangan</th><th style="min-width:200px">Debit</th><th style="min-width:200px">Kredit</th><th class="num" style="min-width:130px">Jumlah</th><th></th></tr>' +
+        '<div class="tbl-wrap"><table class="jtab"><tr><th style="min-width:220px">Keterangan</th><th style="min-width:200px">Debit</th><th style="min-width:200px">Kredit</th><th class="num in" style="min-width:130px">Jumlah</th><th></th></tr>' +
         rk.edit.map(function (p, i) { return KO.baris(r, i, p, bisa); }).join('') +
         '<tr class="sum"><td colspan="3">' + (bisa ? '<button class="btn btn-sm" onclick="KO.sync(' + r + ');S.ko[' + r + '].edit.push({keterangan:\'\',akunDebit:\'\',akunKredit:\'\',nominal:0,kontakDebit:\'\',kontakKredit:\'\'});KO.render()">' + IC.plus + ' Baris</button>' : '') + '</td>' +
-        '<td class="num" id="koTot' + r + '"></td><td></td></tr></table></div>' +
+        '<td class="num in" id="koTot' + r + '"></td><td></td></tr></table></div>' +
         (bisa ? '<div class="field" style="margin-top:12px"><label>Catatan penyesuaian (opsional)</label><input id="koCat' + r + '" placeholder="mis. kas kurang 5.000, potongan QRIS 0,7%"></div>' +
           '<div class="row" style="margin-top:12px"><button class="btn btn-primary" onclick="KO.konfirmasi(' + r + ')">Konfirmasi &amp; jurnal</button>' +
           '<button class="btn" onclick="KO.muat()">Kembalikan ke angka sistem</button>' +
@@ -1086,7 +1178,7 @@ var SET = {
     var ak = S.boot.akun.filter(function (a) { return a.pos === 'NERACA'; }).map(function (a) { return [a.kode, a.kode + ' · ' + a.nama + ' (' + a.normal + ')']; });
     S.saldoMulai = mulai || S.saldoMulai;
     $('setBody').innerHTML = '<p class="small muted" style="margin-top:0">Saldo awal per tanggal mulai buku <b>' + tglID(S.saldoMulai) + '</b>. Isi sesuai saldo normal akun (positif). Untuk piutang, hutang usaha dan saham, isi per kontak supaya buku pembantu cocok.</p>' +
-      '<div class="tbl-wrap"><table><tr><th style="min-width:260px">Akun</th><th style="min-width:160px">Kontak (opsional)</th><th class="num" style="min-width:150px">Saldo</th><th></th></tr>' +
+      '<div class="tbl-wrap"><table><tr><th style="min-width:260px">Akun</th><th style="min-width:160px">Kontak (opsional)</th><th class="num in" style="min-width:150px">Saldo</th><th></th></tr>' +
       S.saldo.map(function (s, i) {
         return '<tr><td><select id="saA' + i + '"' + (ro ? ' disabled' : '') + ' onchange="SET.totSaldo()"><option value="">— pilih —</option>' + opt(ak, s.kode) + '</select></td><td><select id="saK' + i + '"' + (ro ? ' disabled' : '') + '>' + opt(JR.kontakOpts(), s.kontak) + '</select></td>' +
           '<td>' + moneyInput('saS' + i, s.saldo).replace('oninput="', 'oninput="SET.totSaldo();') + '</td><td>' + (ro ? '' : '<button class="icon-btn" aria-label="Hapus baris" onclick="SET.syncSaldo();S.saldo.splice(' + i + ',1);SET.renderSaldo()">✕</button>') + '</td></tr>';

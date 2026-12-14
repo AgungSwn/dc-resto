@@ -249,6 +249,21 @@ a.btn{text-decoration:none;color:inherit}
   @page{margin:12mm}
 }
 
+/* laporan kasir */
+.lk-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media (max-width:899px){.lk-grid{grid-template-columns:minmax(0,1fr)}}
+.lk-h{font-size:14px;color:var(--moss-d);margin:18px 0 8px}
+.lk-grid .lk-h{margin-top:0}
+.lk-kas{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:grid;gap:6px}
+.lk-kas>div{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.lk-kas .lk-laci{border-top:1px dashed var(--line);padding-top:8px;color:var(--moss-d);font-weight:600}
+.lk-kas .lk-laci b{font-size:17px}
+.lk-jam{display:grid;gap:6px}
+.lk-jam-r{display:grid;grid-template-columns:54px minmax(0,1fr) 150px;gap:10px;align-items:center;font-size:13px}
+.lk-bar{height:14px;background:var(--silver-l);border-radius:7px;overflow:hidden}
+.lk-bar i{display:block;height:100%;background:var(--moss);border-radius:7px}
+@media print{.lk-grid{grid-template-columns:1fr 1fr}.lk-bar i{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+
 /* daftar jurnal & konfirmasi: satu baris per transaksi (model NPDC) */
 .jtab td{vertical-align:top}
 .jtab tr.alk td{background:#F6F6F8}

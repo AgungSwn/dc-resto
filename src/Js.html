@@ -576,10 +576,103 @@ var POS = {
   }
 };
 
+/* ---------------- LAPORAN KASIR (harian & bulanan) ---------------- */
+var LK = {
+  MET: { TUNAI: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer', EDC: 'EDC / Kartu', BON: 'Bon' },
+  buka: function () { S.sub.pos = 'laporan'; App.go('pos'); },
+  tutup: function () { S.sub.pos = 'kasir'; App.go('pos'); },
+  view: function () {
+    var f = S.last.lk || (S.last.lk = { mode: 'harian', tanggal: today(), bulan: today().slice(0, 7), kasir: '' });
+    $('view').innerHTML = '<div class="card noprint"><div class="row">' +
+      '<button class="btn" onclick="LK.tutup()">‹ Kembali ke kasir</button>' +
+      '<div class="seg" id="lkMode">' + [['harian', 'Harian'], ['bulanan', 'Bulanan']].map(function (m) {
+        return '<button class="' + (f.mode === m[0] ? 'on' : '') + '" onclick="S.last.lk.mode=\'' + m[0] + '\';LK.view()">' + m[1] + '</button>';
+      }).join('') + '</div>' +
+      (f.mode === 'harian' ? '<div class="field" style="flex:0 1 180px"><label>Tanggal</label><input type="date" id="lkTgl" value="' + f.tanggal + '"></div>'
+        : '<div class="field" style="flex:0 1 180px"><label>Bulan</label><input type="month" id="lkBln" value="' + f.bulan + '"></div>') +
+      '<div class="field" style="flex:0 1 200px"><label>Kasir</label><select id="lkKasir"><option value="">Semua kasir</option></select></div>' +
+      '<button class="btn btn-primary" onclick="LK.tampil()">Tampilkan</button></div></div>' +
+      '<div class="card" id="lkHasil"></div>';
+    LK.tampil();
+  },
+  tampil: function () {
+    var f = S.last.lk;
+    if ($('lkTgl')) f.tanggal = val('lkTgl') || today();
+    if ($('lkBln')) f.bulan = val('lkBln') || today().slice(0, 7);
+    if ($('lkKasir') && $('lkKasir').options.length > 1) f.kasir = val('lkKasir');
+    call('posLaporan', f).then(function (r) { S.lk = r; LK.render(r); }).catch(gagal);
+  },
+  render: function (r) {
+    var f = S.last.lk, R = r.ringkas, M = LK.MET;
+    $('lkKasir').innerHTML = '<option value="">Semua kasir</option>' + opt(r.kasirList.map(function (k) { return [k.kode, k.kode + ' · ' + k.nama]; }), f.kasir);
+    var bln = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    var periode = r.mode === 'bulanan' ? bln[Number(r.periode.slice(5, 7)) - 1] + ' ' + r.periode.slice(0, 4) : tglID(r.periode);
+    var kasirNm = r.kasir ? r.kasir + ' · ' + ((r.kasirList.filter(function (k) { return k.kode === r.kasir; })[0] || {}).nama || '') : 'Semua kasir';
+    var baris = function (l, v, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + l + '</td><td class="num">' + nf(v) + '</td></tr>'; };
+    var stat = function (l, v, kecil) { return '<div class="stat"><div class="lbl">' + l + '</div><div class="val' + (kecil ? ' small' : '') + '">' + v + '</div></div>'; };
+    var x = '<div class="lap-title"><div class="t1">' + esc(S.boot.pengaturan.NAMA_RESTO) + '</div><div class="t2">Laporan Kasir ' + (r.mode === 'bulanan' ? 'Bulanan' : 'Harian') + '</div>' +
+      '<div class="t3">' + esc(periode) + ' · ' + esc(kasirNm) + '</div></div>';
+    if (!R.jumlah && !R.void) {
+      $('lkHasil').innerHTML = x + '<div class="empty">' + IC.box + '<p>Belum ada transaksi pada periode ini.</p></div>';
+      return;
+    }
+    x += '<div class="stats">' + stat('Total penjualan', rp(R.total)) + stat('Jumlah struk', nf(R.jumlah)) + stat('Rata-rata / struk', rp(R.rataRata)) + stat('Item terjual', nf(R.item)) + '</div>';
+    // ringkasan & cara bayar
+    x += '<div class="lk-grid"><div><h3 class="lk-h">Ringkasan penjualan</h3><div class="tbl-wrap"><table id="lkRingkas">' +
+      baris('Penjualan kotor (subtotal)', R.subtotal) + (R.diskon ? baris('Diskon', -R.diskon) : '') +
+      baris('Penjualan bersih', R.netto, 'sum') +
+      '<tr class="indent"><td class="small muted">Makanan & minuman (halal)</td><td class="num small muted">' + nf(R.halal) + '</td></tr>' +
+      '<tr class="indent"><td class="small muted">Alkohol</td><td class="num small muted">' + nf(R.alkohol) + '</td></tr>' +
+      (R.service ? baris('Service', R.service) : '') + (R.pajak ? baris('PB1', R.pajak) : '') +
+      baris('Total penjualan', R.total, 'grand') +
+      (R.void ? '<tr><td class="muted">Struk void (' + R.void + ', tidak dihitung)</td><td class="num muted">' + nf(R.totalVoid) + '</td></tr>' : '') +
+      '</table></div></div>' +
+      '<div><h3 class="lk-h">Per cara bayar</h3><div class="tbl-wrap"><table id="lkMetode"><tr><th>Cara bayar</th><th class="num">Struk</th><th class="num">Jumlah</th></tr>' +
+      r.metode.map(function (m) { return '<tr' + (m.jumlah ? '' : ' class="muted"') + '><td>' + esc(M[m.metode] || m.metode) + '</td><td class="num">' + nf(m.jumlah) + '</td><td class="num">' + nf(m.total) + '</td></tr>'; }).join('') +
+      '<tr class="grand"><td>Total</td><td class="num">' + nf(R.jumlah) + '</td><td class="num">' + nf(R.total) + '</td></tr></table></div>' +
+      '<div class="lk-kas"><div><span class="muted small">Uang tunai diterima</span><b>' + nf(R.uangDiterima) + '</b></div><div><span class="muted small">Kembalian diberikan</span><b>−' + nf(R.kembalian) + '</b></div>' +
+      '<div class="lk-laci"><span>Uang tunai seharusnya di laci</span><b>' + rp(R.uangDiterima - R.kembalian) + '</b></div></div>' +
+      '<p class="small muted" style="margin:8px 0 0">Status omset: ' + R.dijurnal + ' struk sudah dijurnal · ' + R.menunggu + ' menunggu konfirmasi · ' + R.belumTutup + ' belum tutup kasir.</p></div></div>';
+    // per kasir
+    x += '<h3 class="lk-h">Per kasir</h3><div class="tbl-wrap"><table id="lkKasirTbl"><tr><th>Kasir</th><th class="num">Struk</th><th class="num">Tunai</th><th class="num">Non-tunai</th><th class="num">Bon</th><th class="num">Total</th></tr>' +
+      r.perKasir.map(function (k) { return '<tr><td>' + esc(k.kasir) + ' <span class="muted small">' + esc(k.nama) + '</span></td><td class="num">' + nf(k.jumlah) + '</td><td class="num">' + nf(k.tunai) + '</td><td class="num">' + nf(k.nontunai) + '</td><td class="num">' + nf(k.bon) + '</td><td class="num">' + nf(k.total) + '</td></tr>'; }).join('') + '</table></div>';
+    // per hari (bulanan) / per jam (harian)
+    if (r.mode === 'bulanan') {
+      var met = r.metode.map(function (m) { return m.metode; });
+      x += '<h3 class="lk-h">Per hari</h3><div class="tbl-wrap"><table id="lkHari"><tr><th>Tanggal</th><th class="num">Struk</th>' + met.map(function (m) { return '<th class="num">' + esc(M[m] || m) + '</th>'; }).join('') + '<th class="num">Total</th></tr>' +
+        r.perHari.map(function (h) { return '<tr><td>' + tglID(h.tanggal) + '</td><td class="num">' + nf(h.jumlah) + '</td>' + met.map(function (m) { return '<td class="num">' + (h.metode[m] ? nf(h.metode[m]) : '<span class="muted">–</span>') + '</td>'; }).join('') + '<td class="num"><b>' + nf(h.total) + '</b></td></tr>'; }).join('') +
+        '<tr class="grand"><td>Total</td><td class="num">' + nf(R.jumlah) + '</td>' + r.metode.map(function (m) { return '<td class="num">' + nf(m.total) + '</td>'; }).join('') + '<td class="num">' + nf(R.total) + '</td></tr></table></div>';
+    } else if (r.perJam.length) {
+      var maks = Math.max.apply(null, r.perJam.map(function (j) { return j.total; }));
+      x += '<h3 class="lk-h">Per jam</h3><div class="lk-jam">' + r.perJam.map(function (j) {
+        return '<div class="lk-jam-r"><span>' + esc(j.jam) + ':00</span><div class="lk-bar"><i style="width:' + Math.max(2, Math.round(j.total / maks * 100)) + '%"></i></div><span class="num">' + nf(j.total) + ' <span class="muted small">(' + j.jumlah + ')</span></span></div>';
+      }).join('') + '</div>';
+    }
+    // menu terjual
+    x += '<h3 class="lk-h">Menu terjual</h3><div class="tbl-wrap"><table id="lkMenu"><tr><th>#</th><th>Menu</th><th class="num">Qty</th><th class="num">Jumlah</th></tr>' +
+      r.menu.map(function (m, i) { return '<tr><td class="muted">' + (i + 1) + '</td><td>' + esc(m.nama) + (m.kelompok === 'ALKOHOL' ? ' <span class="badge b-alk">ALKOHOL</span>' : '') + '</td><td class="num">' + nf(m.qty) + '</td><td class="num">' + nf(m.total) + '</td></tr>'; }).join('') +
+      '<tr class="sum"><td></td><td>Total</td><td class="num">' + nf(R.item) + '</td><td class="num">' + nf(R.subtotal) + '</td></tr></table></div>';
+    // daftar struk (harian)
+    if (r.struk.length) {
+      x += '<h3 class="lk-h">Daftar struk</h3><div class="tbl-wrap"><table id="lkStruk"><tr><th>No</th><th>Jam</th><th>Meja</th><th>Pelanggan</th><th>Kasir</th><th>Cara bayar</th><th class="num">Total</th></tr>' +
+        r.struk.map(function (t) { var v = t.status === 'VOID'; return '<tr' + (v ? ' class="muted"' : '') + '><td>' + esc(t.no) + (v ? ' <span class="badge b-bad">VOID</span>' : '') + '</td><td>' + esc(t.jam) + '</td><td>' + esc(t.meja) + '</td><td>' + esc(t.pelanggan) + '</td><td>' + esc(t.kasir) + '</td><td>' + esc(M[t.metode] || t.metode) + '</td><td class="num">' + (v ? '<s>' + nf(t.total) + '</s>' : nf(t.total)) + '</td></tr>'; }).join('') + '</table></div>';
+    }
+    x += '<div class="row noprint" style="margin-top:14px"><button class="btn" onclick="cetakLaporan()">' + IC.print + ' Cetak / PDF</button><button class="btn" onclick="LK.csv()">' + IC.dl + ' Excel</button></div>';
+    $('lkHasil').innerHTML = x;
+  },
+  csv: function () {
+    var r = S.lk, rows = [['Laporan Kasir ' + r.mode, r.periode, r.kasir || 'Semua kasir'], []];
+    ['lkRingkas', 'lkMetode', 'lkKasirTbl', 'lkHari', 'lkMenu', 'lkStruk'].forEach(function (id) { if ($(id)) rows = rows.concat(tblRows(id), [[]]); });
+    unduhCSV('Laporan_Kasir_' + r.mode + '_' + r.periode + (r.kasir ? '_' + r.kasir : ''), rows);
+  }
+};
+
 VIEWS.pos = function () {
+  if (S.sub.pos === 'laporan' && can('posLaporan')) return LK.view();
   var menu = POS.menuAktif();
   var alat = '<div class="row noprint" style="margin-bottom:12px"><div class="field" style="flex:0 1 180px"><label>Tanggal</label><input type="date" id="posTgl" value="' + today() + '"></div>' +
     '<button class="btn" onclick="POS.riwayat()">Riwayat transaksi</button>' +
+    (can('posLaporan') ? '<button class="btn" onclick="LK.buka()">' + IC.lr + ' Laporan kasir</button>' : '') +
     (can('posTutupKasir') ? '<button class="btn btn-dark" onclick="POS.tutup()">Tutup Kasir</button>' : '') + '</div>' +
     (S.boot.rekapMenunggu && can('posKonfirmasiDaftar') ? '<div class="notice noprint">' + S.boot.rekapMenunggu + ' rekap tutup kasir menunggu konfirmasi sebelum masuk Jurnal Umum. <a href="#" onclick="S.sub.jurnal=\'konfirmasi\';App.go(\'jurnal\');return false">Buka Konfirmasi Omset</a></div>' : '');
   if (!menu.length) {

@@ -179,6 +179,15 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.click('button:has-text("Riwayat transaksi")'); await idle(p);
   await p.click('#modalBody tr:has-text("POS-000003") button:has-text("Void")'); await p.fill('#voidAlasan', 'salah input'); await p.click('#modalBody button:has-text("Void struk")'); await idle(p);
   ok('Void sebelum rekap', (await toast(p)).includes('di-void'));
+  // Laporan kasir harian & bulanan
+  await p.click('button:has-text("Laporan kasir")'); await idle(p);
+  const lkH = await p.textContent('#lkHasil');
+  ok('Laporan kasir harian tampil', lkH.includes('Laporan Kasir Harian') && lkH.includes('Per cara bayar') && lkH.includes('Menu terjual') && lkH.includes('VOID'), lkH.slice(0, 200));
+  await p.screenshot({ path: OUT + '/15_laporan_kasir_harian.png', fullPage: true });
+  await p.click('#lkMode button:has-text("Bulanan")'); await idle(p);
+  ok('Laporan kasir bulanan tampil', (await p.textContent('#lkHasil')).includes('Per hari'));
+  await p.screenshot({ path: OUT + '/16_laporan_kasir_bulanan.png', fullPage: true });
+  await p.click('button:has-text("Kembali ke kasir")'); await idle(p);
   await p.click('button:has-text("Tutup Kasir")'); await confirmModal(p, 'Tutup Kasir');
   const t2 = await toast(p);
   ok('Tutup kasir: 2 struk direkap (void tidak ikut), menunggu konfirmasi', t2.includes('2 struk') && t2.includes('menunggu konfirmasi'), t2);

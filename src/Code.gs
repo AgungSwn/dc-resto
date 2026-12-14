@@ -63,6 +63,7 @@ var IZIN = {
   posBatalRekap: ['SPV', 'ADMIN'],
   posDaftar: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
   posStruk: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
+  posLaporan: ['KASIR', 'OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
   jurnalSimpan: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalHapus: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalDaftar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
@@ -1263,6 +1264,85 @@ AKSI.posKonfirmasi = function (d, user) {
 function ringkasDraf_(p) {
   return [String(p.akunDebit), String(p.akunKredit), rp_(p.nominal), p.kontakDebit || '', p.kontakKredit || ''].join(':');
 }
+
+/**
+ * Laporan kasir harian / bulanan dari struk POS.
+ * d = { mode: 'harian'|'bulanan', tanggal: 'yyyy-MM-dd', bulan: 'yyyy-MM', kasir: '' (semua) }
+ */
+AKSI.posLaporan = function (d) {
+  var bulanan = d.mode === 'bulanan';
+  var kunci = bulanan ? String(d.bulan || hariIni_().slice(0, 7)).slice(0, 7) : String(d.tanggal || hariIni_()).slice(0, 10);
+  if (!(bulanan ? /^\d{4}-\d{2}$/ : /^\d{4}-\d{2}-\d{2}$/).test(kunci)) throw new Error('Periode tidak valid.');
+  var kasir = String(d.kasir || '');
+  var semua = rows_('POS_TRANSAKSI').filter(function (t) {
+    return String(t.Tanggal).slice(0, kunci.length) === kunci && (!kasir || String(t.OPR) === kasir);
+  });
+  var nama = {};
+  rows_('PENGGUNA').forEach(function (u) { nama[String(u.Kode)] = String(u.Nama); });
+  var statusRekap = {};
+  rows_('REKAP_KASIR').forEach(function (r) {
+    if (r.Status === 'DIBATALKAN') return;
+    String(r.Struk).split(',').forEach(function (no) { statusRekap[no] = r.Status; });
+  });
+  var METODE = ['TUNAI', 'QRIS', 'TRANSFER', 'EDC', 'BON'];
+  var R = { jumlah: 0, subtotal: 0, diskon: 0, netto: 0, service: 0, pajak: 0, total: 0, halal: 0, alkohol: 0, item: 0,
+    uangDiterima: 0, kembalian: 0, void: 0, totalVoid: 0, belumTutup: 0, menunggu: 0, dijurnal: 0 };
+  var metode = {}, perKasir = {}, perHari = {}, perJam = {}, menu = {}, daftar = [];
+  METODE.forEach(function (m) { metode[m] = { metode: m, jumlah: 0, total: 0 }; });
+  var noLaku = {};
+  semua.forEach(function (t) {
+    var no = String(t.No), total = Number(t.Total) || 0;
+    daftar.push({ no: no, tanggal: t.Tanggal, jam: t.Jam, meja: t.Meja, pelanggan: String(t.NamaPelanggan || t.KodePelanggan || ''),
+      kasir: String(t.OPR), metode: t.Metode, total: total, status: t.Status });
+    if (t.Status === 'VOID') { R.void++; R.totalVoid += total; return; }
+    noLaku[no] = true;
+    R.jumlah++;
+    R.subtotal += (Number(t.SubHalal) || 0) + (Number(t.SubAlkohol) || 0);
+    R.diskon += Number(t.Diskon) || 0;
+    R.halal += Number(t.NetHalal) || 0; R.alkohol += Number(t.NetAlkohol) || 0;
+    R.service += (Number(t.ServHalal) || 0) + (Number(t.ServAlkohol) || 0);
+    R.pajak += (Number(t.PajakHalal) || 0) + (Number(t.PajakAlkohol) || 0);
+    R.total += total;
+    var m = metode[t.Metode] || (metode[t.Metode] = { metode: t.Metode, jumlah: 0, total: 0 });
+    m.jumlah++; m.total += total;
+    if (t.Metode === 'TUNAI') { R.uangDiterima += Number(t.Dibayar) || 0; R.kembalian += Number(t.Kembali) || 0; }
+    var k = String(t.OPR);
+    if (!perKasir[k]) perKasir[k] = { kasir: k, nama: nama[k] || k, jumlah: 0, total: 0, tunai: 0, nontunai: 0, bon: 0 };
+    var pk = perKasir[k];
+    pk.jumlah++; pk.total += total;
+    if (t.Metode === 'TUNAI') pk.tunai += total; else if (t.Metode === 'BON') pk.bon += total; else pk.nontunai += total;
+    if (bulanan) {
+      var h = perHari[t.Tanggal] || (perHari[t.Tanggal] = { tanggal: t.Tanggal, jumlah: 0, total: 0, metode: {} });
+      h.jumlah++; h.total += total; h.metode[t.Metode] = (h.metode[t.Metode] || 0) + total;
+    } else {
+      var jam = String(t.Jam).slice(0, 2) || '--';
+      var j = perJam[jam] || (perJam[jam] = { jam: jam, jumlah: 0, total: 0 });
+      j.jumlah++; j.total += total;
+    }
+    var rk = !t.TanggalRekap ? '' : (statusRekap[no] || 'DIKONFIRMASI');
+    if (!rk) R.belumTutup++; else if (rk === 'MENUNGGU') R.menunggu++; else R.dijurnal++;
+  });
+  R.netto = R.halal + R.alkohol;
+  R.rataRata = R.jumlah ? Math.round(R.total / R.jumlah) : 0;
+  rows_('POS_DETAIL').forEach(function (x) {
+    if (!noLaku[String(x.No)]) return;
+    var id = String(x.IDMenu || x.Nama);
+    var it = menu[id] || (menu[id] = { id: id, nama: x.Nama, kelompok: x.Kelompok, qty: 0, total: 0 });
+    it.qty += Number(x.Qty) || 0; it.total += Number(x.Subtotal) || 0;
+    R.item += Number(x.Qty) || 0;
+  });
+  var urut = function (o, f) { return Object.keys(o).map(function (k) { return o[k]; }).sort(f); };
+  return {
+    mode: bulanan ? 'bulanan' : 'harian', periode: kunci, kasir: kasir, ringkas: R,
+    metode: urut(metode, function (a, b) { var i = METODE.indexOf(a.metode), j = METODE.indexOf(b.metode); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); }),
+    perKasir: urut(perKasir, function (a, b) { return b.total - a.total; }),
+    perHari: urut(perHari, function (a, b) { return a.tanggal < b.tanggal ? -1 : 1; }),
+    perJam: urut(perJam, function (a, b) { return a.jam < b.jam ? -1 : 1; }),
+    menu: urut(menu, function (a, b) { return b.qty - a.qty || b.total - a.total; }),
+    struk: bulanan ? [] : daftar,
+    kasirList: rows_('PENGGUNA').map(function (u) { return { kode: String(u.Kode), nama: String(u.Nama) }; })
+  };
+};
 
 /** Batalkan rekap yang belum dikonfirmasi: struk kembali "belum tutup kasir" dan bisa ditutup ulang. */
 AKSI.posBatalRekap = function (d, user) {

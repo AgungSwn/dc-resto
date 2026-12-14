@@ -153,11 +153,14 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('Struk tampil', (await p.textContent('#modalBody')).includes('POS-000001'));
   const isiStruk = await p.textContent('#modalBody .struk');
   ok('Struk memuat meja, nama, uang & kembalian', isiStruk.includes('Meja 3') && isiStruk.includes('Budi') && isiStruk.includes('200.000') && isiStruk.includes('45.000'), isiStruk);
-  ok('Huruf struk Courier Prime, bukan Roboto', /Courier Prime/.test(await p.$eval('.struk', (e) => getComputedStyle(e).fontFamily)));
+  ok('Huruf struk Roboto', /^Roboto/.test(await p.$eval('.struk', (e) => getComputedStyle(e).fontFamily)));
   await p.screenshot({ path: OUT + '/05_struk.png' });
   await p.click('#modalBody button:has-text("Struk HP")'); await p.waitForSelector('#modalBody img.struk-img');
   ok('Struk HP berupa gambar', (await p.$eval('#modalBody img.struk-img', (e) => e.naturalWidth)) > 500);
   await p.screenshot({ path: OUT + '/05b_struk_hp.png' });
+  require('fs').writeFileSync(OUT + '/05c_struk_hp_gambar.png', Buffer.from((await p.$eval('#modalBody img.struk-img', (e) => e.src)).split(',')[1], 'base64'));
+  await p.click('#modalBody button:has-text("Salin teks")');
+  ok('Salin teks struk', /disalin/.test(await toast(p)));
   await p.click('#modalBody button:has-text("Kembali")');
   await p.click('#modalBody button:has-text("Selesai")');
   // transaksi bon

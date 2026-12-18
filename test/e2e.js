@@ -162,6 +162,23 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('Struk memuat meja, nama, uang & kembalian', isiStruk.includes('Meja 3') && isiStruk.includes('Budi') && isiStruk.includes('200.000') && isiStruk.includes('45.000'), isiStruk);
   ok('Huruf struk Roboto', /^Roboto/.test(await p.$eval('.struk', (e) => getComputedStyle(e).fontFamily)));
   await p.screenshot({ path: OUT + '/05_struk.png' });
+  // Cetak Bluetooth: printer palsu (BLE) yang menampung data ESC/POS
+  await p.evaluate(() => {
+    window.__bt = [];
+    const ch = { properties: { write: true, writeWithoutResponse: true }, writeValueWithoutResponse: (d) => { window.__bt.push(...d); return Promise.resolve(); } };
+    const dev = { name: 'RPP02N', gatt: { connected: false, connect() { this.connected = true; return Promise.resolve({ getPrimaryServices: () => Promise.resolve([{ getCharacteristics: () => Promise.resolve([ch]) }]) }); }, disconnect() { this.connected = false; } } };
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: () => { window.__btPilih = (window.__btPilih || 0) + 1; return Promise.resolve(dev); } } });
+  });
+  await p.click('#modalBody button:has-text("Cetak Bluetooth")');
+  await p.waitForFunction(() => /terkirim|Gagal|belum/.test(document.getElementById('toast').textContent), null, { timeout: 5000 }).catch(() => {});
+  ok('Cetak Bluetooth terkirim', /terkirim/.test(await toast(p)));
+  const btTeks = await p.evaluate(() => String.fromCharCode.apply(null, window.__bt));
+  ok('Data printer memuat nomor struk & total', btTeks.startsWith('\x1b@') && btTeks.includes('POS-000001') && btTeks.includes('155.000'));
+  ok('Nama printer diingat', (await p.textContent('#modalBody')).includes('RPP02N'));
+  await p.waitForTimeout(300);
+  await p.click('#modalBody button:has-text("Cetak Bluetooth")'); await toast(p);
+  ok('Cetak kedua tanpa pilih printer lagi', (await p.evaluate(() => window.__btPilih)) === 1);
+  await p.screenshot({ path: OUT + '/05a_struk_bluetooth.png' });
   await p.click('#modalBody button:has-text("Struk HP")'); await p.waitForSelector('#modalBody img.struk-img');
   ok('Struk HP berupa gambar', (await p.$eval('#modalBody img.struk-img', (e) => e.naturalWidth)) > 500);
   await p.screenshot({ path: OUT + '/05b_struk_hp.png' });

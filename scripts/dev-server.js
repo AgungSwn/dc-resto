@@ -9,6 +9,8 @@ function mulai(port) {
     const url = new URL(req.url, 'http://x');
     res.status = (c) => { res.statusCode = c; return res; };
     res.json = (o) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); return res; };
+    const s = url.pathname.match(/^\/s\/([a-f0-9]+)(\.jpg)?$/); // sama dengan rewrites di vercel.json
+    if (s) { url.pathname = '/api/struk'; url.searchParams.set('k', s[1]); if (s[2]) url.searchParams.set('f', 'jpg'); }
     const api = url.pathname.match(/^\/api\/(\w+)$/);
     if (api) {
       let isi = '';

@@ -33,6 +33,8 @@ var SH = {
   KONTAK: ['Kode', 'Nama', 'Jenis', 'Alamat', 'Bank', 'NoRek', 'AtasNama', 'Aktif'],
   // Database pelanggan POS (kunci = nomor HP format 62…). Jumlah kunjungan & belanja dihitung dari POS_TRANSAKSI.
   PELANGGAN: ['NoHP', 'Nama', 'Pertama', 'Terakhir'],
+  // Gambar struk (JPEG data URL) untuk dikirim ke WA lewat link publik /s/<Kunci>. Hanya ditambah, tidak dibaca Code.gs.
+  STRUK_GAMBAR: ['No', 'Kunci', 'Gambar', 'DibuatPada'],
   STOK_OPNAME: ['Tanggal', 'NamaBarang', 'Satuan', 'Qty', 'Harga', 'Total', 'Kelompok'],
   SALDO_AWAL: ['Kode', 'Kontak', 'Saldo'],
   PENGGUNA: ['Kode', 'Nama', 'Peran', 'PinHash', 'Aktif'],
@@ -46,7 +48,7 @@ var SH = {
 // Kolom yang harus disimpan sebagai teks (supaya tanggal tidak diubah otomatis oleh Sheet)
 var TEKS = {
   AKUN: ['Kode'], MENU: ['ID'], MENU_FOTO: ['ID'], POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'TanggalRekap', 'KodePelanggan', 'NoHP'],
-  PELANGGAN: ['NoHP', 'Pertama', 'Terakhir'],
+  PELANGGAN: ['NoHP', 'Pertama', 'Terakhir'], STRUK_GAMBAR: ['No', 'Kunci', 'DibuatPada'],
   POS_DETAIL: ['No', 'IDMenu'], JURNAL: ['ID', 'Tanggal', 'AkunDebit', 'KontakDebit', 'AkunKredit', 'KontakKredit', 'Ref', 'DibuatPada'],
   KONTAK: ['Kode', 'NoRek'], STOK_OPNAME: ['Tanggal'], SALDO_AWAL: ['Kode', 'Kontak'],
   PENGGUNA: ['Kode'], PENGATURAN: ['Kunci', 'Nilai'], LOG: ['Waktu'],
@@ -69,6 +71,7 @@ var IZIN = {
   posLaporan: ['KASIR', 'OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
   posHapus: ['ADMIN'],
   pelangganDaftar: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
+  posGambar: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
   jurnalSimpan: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalHapus: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalDaftar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
@@ -243,7 +246,7 @@ function setup() {
 }
 
 function ensureSetup_() {
-  if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO') || !sheet_('REKAP_KASIR') || !sheet_('PELANGGAN')) setup();
+  if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO') || !sheet_('REKAP_KASIR') || !sheet_('PELANGGAN') || !sheet_('STRUK_GAMBAR')) setup();
   if (PropertiesService.getScriptProperties().getProperty('JURNAL_SATU_BARIS') !== '1') migrasiJurnalSatuBaris();
   if (PropertiesService.getScriptProperties().getProperty('SKEMA_POS') !== '3') lengkapiJudulKolom_('POS_TRANSAKSI');
 }
@@ -1101,6 +1104,18 @@ AKSI.posDaftar = function (d) {
     return { no: String(t.No), jam: t.Jam, meja: t.Meja, pelanggan: String(t.KodePelanggan || ''), namaPelanggan: String(t.NamaPelanggan || ''), noHP: String(t.NoHP || ''), total: Number(t.Total), metode: t.Metode, status: t.Status, opr: String(t.OPR), rekap: rekap };
   }).reverse();
   return { tanggal: tgl, daftar: daftar, ringkas: ringkas };
+};
+
+/** Simpan gambar struk (JPEG) → kunci acak untuk link publik /s/<kunci> yang dikirim ke WA pelanggan. */
+AKSI.posGambar = function (d, user) {
+  var no = String(d.no || ''), g = String(d.gambar || '');
+  if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(g)) throw new Error('Gambar struk tidak valid.');
+  if (g.length > 1500000) throw new Error('Gambar struk terlalu besar.');
+  if (!rows_('POS_TRANSAKSI').some(function (x) { return String(x.No) === no; })) throw new Error('Struk tidak ditemukan.');
+  var kunci = Utilities.getUuid().replace(/-/g, '');
+  append_('STRUK_GAMBAR', [{ No: no, Kunci: kunci, Gambar: g, DibuatPada: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss') }]);
+  log_(user, 'POS_GAMBAR', { no: no });
+  return { kunci: kunci };
 };
 
 AKSI.posStruk = function (d) {

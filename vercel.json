@@ -3,9 +3,29 @@
   "buildCommand": "node scripts/build-vercel.js",
   "installCommand": "npm install --omit=dev",
   "outputDirectory": "dist",
-  "regions": ["sin1"],
+  "regions": [
+    "sin1"
+  ],
   "functions": {
-    "api/*.js": { "includeFiles": "{src/Code.gs,lib/**}", "maxDuration": 60 }
+    "api/*.js": {
+      "includeFiles": "{src/Code.gs,lib/**}",
+      "maxDuration": 60
+    }
   },
-  "crons": [{ "path": "/api/cron", "schedule": "15 16 * * *" }]
+  "crons": [
+    {
+      "path": "/api/cron",
+      "schedule": "15 16 * * *"
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/s/:k.jpg",
+      "destination": "/api/struk?k=:k&f=jpg"
+    },
+    {
+      "source": "/s/:k",
+      "destination": "/api/struk?k=:k"
+    }
+  ]
 }

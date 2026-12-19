@@ -48,6 +48,13 @@ cek('Riwayat memuat nomor HP', ok(KSR, 'posDaftar', {}).daftar.some(t => t.no ==
 ok(ADM, 'posVoid', { no: h2.no, alasan: 'uji' });
 cek('Struk VOID tidak dihitung di database pelanggan', ok(KSR, 'pelangganDaftar', {}).find(p => p.hp === '6281234567890').kunjungan === 1);
 
+// Gambar struk untuk link WA
+const jpg = 'data:image/jpeg;base64,' + Buffer.from('uji').toString('base64');
+const g1 = ok(KSR, 'posGambar', { no: h1.no, gambar: jpg });
+cek('Gambar struk tersimpan dengan kunci acak', /^[a-f0-9]{32}$/.test(g1.kunci) && gas.ss.getSheetByName('STRUK_GAMBAR').data.some(r => r[1] === g1.kunci && r[2] === jpg), g1);
+cek('Gambar bukan JPEG ditolak', !api(KSR, 'posGambar', { no: h1.no, gambar: 'data:text/html;base64,AAAA' }).ok);
+cek('Gambar untuk struk yang tidak ada ditolak', !api(KSR, 'posGambar', { no: 'POS-999999', gambar: jpg }).ok);
+
 const tk = ok(KSR, 'posTutupKasir', {});
 const rk = ok(ADM, 'posKonfirmasiDaftar', {}).menunggu.filter(r => r.id === tk.rekap)[0];
 const kas = rk.sistem.find(p => p.akunDebit === '112'), bank = rk.sistem.find(p => p.akunDebit === '113');

@@ -387,6 +387,7 @@ var POS = {
   },
   struk: function (st) {
     S.lastStruk = st;
+    if (st.noHP && st.status !== 'VOID') POS.linkGambar(st).catch(function () { });
     UI.open('Struk ' + st.no, POS.strukHTML(st) +
       '<div class="modal-foot struk-aksi"><button class="btn" onclick="POS.gambar()">' + IC.wa + ' Struk HP (gambar)</button>' +
       (st.noHP ? '<button class="btn btn-wa" onclick="POS.wa()">' + IC.wa + ' Kirim WA ke ' + esc(hpTampil(st.noHP)) + '</button>' : '<button class="btn" onclick="POS.wa()">' + IC.wa + ' Kirim WA</button>') +
@@ -400,15 +401,17 @@ var POS = {
     setTimeout(function () { window.print(); document.body.classList.remove('p-struk'); }, 80);
   },
   /** Struk HP: gambar PNG bergaya kartu (huruf Roboto + logo resto) untuk disimpan, disalin, dibagikan. */
-  gambar: function () {
-    var st = S.lastStruk, p = S.boot.pengaturan, F = 'Roboto, "Helvetica Neue", Arial, sans-serif';
+  gambar: function () { POS.kanvas(S.lastStruk).then(function (cv) { POS.tampilGambar(S.lastStruk, cv); }); },
+  /** Lukis struk ke canvas (setelah huruf Roboto & logo siap). */
+  kanvas: function (st) {
+    var p = S.boot.pengaturan, F = 'Roboto, "Helvetica Neue", Arial, sans-serif';
     var muatFont = document.fonts && document.fonts.load ? Promise.all(['400', '500', '700'].map(function (w) { return document.fonts.load(w + ' 20px Roboto'); })).catch(function () { }) : Promise.resolve();
     var muatLogo = new Promise(function (ok) {
       var img = new Image();
       img.onload = function () { ok(img); }; img.onerror = function () { ok(null); };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(logoB(false).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" '));
     });
-    Promise.all([muatFont, muatLogo]).then(function (h) { POS.lukis(st, p, F, h[1]); });
+    return Promise.all([muatFont, muatLogo]).then(function (h) { return POS.lukis(st, p, F, h[1]); });
   },
   lukis: function (st, p, F, logo) {
     var W = 460, M = 18, X = M + 24, R = W - M - 24, sk = 2.5;
@@ -506,6 +509,9 @@ var POS = {
     cx.save(); kartu(); cx.strokeStyle = C.tepi; cx.lineWidth = 4; cx.lineJoin = 'round'; cx.stroke(); cx.restore(); // tepi hijau muda
     if (st.status === 'VOID') { cx.save(); cx.translate(W / 2, H / 2); cx.rotate(-0.4); cx.textAlign = 'center'; cx.fillStyle = 'rgba(178,34,34,.22)'; font('700', 110); cx.fillText('VOID', 0, 30); cx.restore(); }
 
+    return cv;
+  },
+  tampilGambar: function (st, cv) {
     var url = cv.toDataURL('image/png'), nama = 'struk-' + st.no + '.png';
     S.strukPng = { url: url, nama: nama, cv: cv };
     UI.open('Struk HP · ' + st.no, '<p class="small muted" style="margin-top:0">Di HP: tekan lama gambar untuk <b>Salin</b>, simpan, atau bagikan.</p>' +
@@ -567,9 +573,36 @@ var POS = {
     if (v && !no) return UI.toast('Nomor HP tidak valid.', true);
     POS.waBuka(no); POS.struk(S.lastStruk);
   },
+  /** Gambar struk (JPEG) diunggah sekali per struk → link /s/<kunci>; WhatsApp menampilkannya sebagai gambar. */
+  linkGambar: function (st) {
+    S.waLink = S.waLink || {};
+    if (!S.waLink[st.no]) {
+      S.waLink[st.no] = POS.kanvas(st).then(function (cv) {
+        // JPEG di atas latar putih, cukup tajam untuk dibaca di HP
+        var k = document.createElement('canvas'), sk = Math.min(1, 900 / cv.width);
+        k.width = Math.round(cv.width * sk); k.height = Math.round(cv.height * sk);
+        var x = k.getContext('2d'); x.fillStyle = '#EEF0EA'; x.fillRect(0, 0, k.width, k.height); x.drawImage(cv, 0, 0, k.width, k.height);
+        return call('posGambar', { no: st.no, gambar: k.toDataURL('image/jpeg', 0.85) }, true);
+      }).then(function (r) { return location.origin + '/s/' + r.kunci; });
+      S.waLink[st.no].catch(function () { delete S.waLink[st.no]; });
+    }
+    return S.waLink[st.no];
+  },
   waBuka: function (no) {
-    var teks = POS.teks(S.lastStruk);
-    window.open('https://wa.me/' + (no || '') + '?text=' + encodeURIComponent(teks), '_blank');
+    var st = S.lastStruk, p = S.boot.pengaturan;
+    // jendela dibuka langsung saat tombol ditekan (supaya tidak diblokir browser), alamatnya diisi setelah link siap
+    var w = window.open('', '_blank');
+    var buka = function (teks) {
+      var url = 'https://wa.me/' + (no || '') + '?text=' + encodeURIComponent(teks);
+      if (w && !w.closed) w.location.href = url; else window.open(url, '_blank');
+    };
+    UI.toast('Menyiapkan gambar struk…');
+    POS.linkGambar(st).then(function (link) {
+      buka('*' + (p.NAMA_RESTO || 'Struk') + '*\n' + 'Struk ' + st.no + (st.namaPelanggan ? ' · ' + st.namaPelanggan : '') + '\nTotal Rp ' + nf(st.total) + '\n\n' + link + '\n\n' + (p.CATATAN_STRUK || 'Terima kasih'));
+    }).catch(function (e) {
+      UI.toast('Gambar struk gagal disiapkan (' + (e.message || e) + '). Dikirim sebagai teks.', true);
+      buka(POS.teks(st));
+    });
   },
   /** Saat nomor HP diketik: bila sudah ada di database, isi nama pelanggan otomatis. */
   isiHP: function (el) {

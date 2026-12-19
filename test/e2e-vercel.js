@@ -36,7 +36,7 @@ const OUT = path.join(__dirname, 'shots'); fs.mkdirSync(OUT, { recursive: true }
   await p.click('#btnBayar'); await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle();
   ok('Transaksi POS tersimpan & struk tampil', (await p.textContent('#modalBody')).includes('POS-000001'));
   await p.screenshot({ path: OUT + '/v02_struk.png' });
-  await p.click('#modalBody .btn-primary:has-text("Selesai")');
+  await p.click('#modalBody button:has-text("Selesai")');
 
   // Hapus menu
   await p.evaluate(() => { S.sub.set = 'menu'; App.go('set'); }); await idle();

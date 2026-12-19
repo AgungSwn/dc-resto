@@ -2,7 +2,7 @@
 /* =========================================================
    DIVE CENTER RESTO — tampilan (client)
    ========================================================= */
-var S = { token: null, user: null, boot: null, tab: 'pos', sub: {}, cart: [], posKat: 'Semua', posCari: '', pos: { diskon: 0, meja: '', nama: '', pelanggan: '', catatan: '' }, jForm: null, last: {} };
+var S = { token: null, user: null, boot: null, tab: 'pos', sub: {}, cart: [], posKat: 'Semua', posCari: '', pos: { diskon: 0, meja: '', nama: '', hp: '', pelanggan: '', catatan: '' }, jForm: null, last: {} };
 
 /* ---------- Ikon (stroke SVG) ---------- */
 var IC = {
@@ -57,6 +57,14 @@ function can(a) { return S.boot && S.boot.izin.indexOf(a) >= 0; }
 function akun(kode) { return S.boot.akun.filter(function (a) { return a.kode === String(kode); })[0]; }
 function kontakNama(k) { var x = S.boot.kontak.filter(function (c) { return c.kode === k; })[0]; return x ? x.nama : k; }
 function kelBadge(k) { return k === 'ALKOHOL' ? '<span class="badge b-alk">ALKOHOL</span>' : '<span class="badge b-halal">HALAL</span>'; }
+/** Nomor HP → 62… (sama dengan normHP_ di server). Tidak valid → ''. */
+function normHP(v) {
+  var s = String(v || '').replace(/[^0-9]/g, '');
+  if (s.indexOf('0') === 0) s = '62' + s.slice(1); else if (s.indexOf('8') === 0) s = '62' + s;
+  return s.length >= 9 && s.length <= 15 ? s : '';
+}
+/** 62812… → 0812-…  untuk tampilan. */
+function hpTampil(h) { h = String(h || ''); return h.indexOf('62') === 0 ? '0' + h.slice(2) : (h ? '+' + h : ''); }
 function moneyInput(id, v, ph) { return '<input id="' + id + '" inputmode="numeric" class="money" value="' + (v ? nf(v) : '') + '" placeholder="' + (ph || '0') + '" oninput="UI.fmtMoney(this)">'; }
 function opt(list, sel) { return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(sel) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); }
 
@@ -333,10 +341,14 @@ var POS = {
     $('paySimpan').disabled = S.pay.metode === 'TUNAI' && k < 0;
   },
   simpan: function () {
-    var d = { items: S.cart.map(function (c) { return { id: c.id, qty: c.qty }; }), diskon: S.pos.diskon, meja: S.pos.meja, namaPelanggan: S.pos.nama, catatan: '',
+    var d = { items: S.cart.map(function (c) { return { id: c.id, qty: c.qty }; }), diskon: S.pos.diskon, meja: S.pos.meja, namaPelanggan: S.pos.nama, noHP: S.pos.hp, catatan: '',
       metode: S.pay.metode, dibayar: num(val('payUang')), kodePelanggan: S.pay.metode === 'BON' ? val('payPlg') : '' };
     call('posSimpan', d).then(function (st) {
-      S.cart = []; S.pos.diskon = 0; S.pos.meja = ''; S.pos.nama = ''; UI.close(); POS.struk(st); VIEWS.pos();
+      if (st.noHP) {
+        var ada = (S.boot.pelanggan || []).filter(function (x) { return x.hp === st.noHP; })[0];
+        if (ada) { if (st.namaPelanggan) ada.nama = st.namaPelanggan; } else (S.boot.pelanggan = S.boot.pelanggan || []).push({ hp: st.noHP, nama: st.namaPelanggan });
+      }
+      S.cart = []; S.pos.diskon = 0; S.pos.meja = ''; S.pos.nama = ''; S.pos.hp = ''; UI.close(); POS.struk(st); VIEWS.pos();
     }).catch(gagal);
   },
   /** Isi struk sebagai baris-baris teks; dipakai struk layar, gambar HP, dan cetak. */
@@ -377,7 +389,7 @@ var POS = {
     S.lastStruk = st;
     UI.open('Struk ' + st.no, POS.strukHTML(st) +
       '<div class="modal-foot struk-aksi"><button class="btn" onclick="POS.gambar()">' + IC.wa + ' Struk HP (gambar)</button>' +
-      '<button class="btn" onclick="POS.wa()">WhatsApp teks</button>' +
+      (st.noHP ? '<button class="btn btn-wa" onclick="POS.wa()">' + IC.wa + ' Kirim WA ke ' + esc(hpTampil(st.noHP)) + '</button>' : '<button class="btn" onclick="POS.wa()">' + IC.wa + ' Kirim WA</button>') +
       '<button class="btn" onclick="POS.cetak(58)">' + IC.print + ' Cetak 58 mm</button>' +
       '<button class="btn" onclick="POS.cetak(80)">' + IC.print + ' Cetak 80 mm / PDF</button>' +
       '<button class="btn btn-primary" onclick="UI.close()">Selesai</button></div>');
@@ -538,8 +550,55 @@ var POS = {
       return x.g.split(' ').indexOf('b') >= 0 && t ? '*' + t + '*' : t;
     }).join('\n');
   },
-  wa: function () {
-    window.open('https://wa.me/?text=' + encodeURIComponent(POS.teks(S.lastStruk)), '_blank');
+  /** Kirim struk (teks) ke WhatsApp pelanggan. Tanpa nomor tersimpan: minta nomor dulu. */
+  wa: function (hp) {
+    var st = S.lastStruk, no = hp || st.noHP;
+    if (!no) {
+      UI.open('Kirim struk ke WhatsApp', '<div class="field"><label for="waHP">Nomor HP / WhatsApp pelanggan</label><input id="waHP" type="tel" inputmode="tel" placeholder="mis. 0812 3456 7890" autocomplete="off"></div>' +
+        '<p class="small muted">Kosongkan bila ingin memilih kontak sendiri di WhatsApp.</p>' +
+        '<div class="modal-foot"><button class="btn" onclick="POS.struk(S.lastStruk)">Kembali</button><button class="btn btn-wa" onclick="POS.waKirim()">' + IC.wa + ' Buka WhatsApp</button></div>');
+      setTimeout(function () { if ($('waHP')) $('waHP').focus(); }, 50);
+      return;
+    }
+    POS.waBuka(no);
+  },
+  waKirim: function () {
+    var v = val('waHP'), no = normHP(v);
+    if (v && !no) return UI.toast('Nomor HP tidak valid.', true);
+    POS.waBuka(no); POS.struk(S.lastStruk);
+  },
+  waBuka: function (no) {
+    var teks = POS.teks(S.lastStruk);
+    window.open('https://wa.me/' + (no || '') + '?text=' + encodeURIComponent(teks), '_blank');
+  },
+  /** Saat nomor HP diketik: bila sudah ada di database, isi nama pelanggan otomatis. */
+  isiHP: function (el) {
+    S.pos.hp = el.value;
+    var no = normHP(el.value), ada = no && (S.boot.pelanggan || []).filter(function (x) { return x.hp === no; })[0];
+    $('posHPInfo').textContent = ada ? 'Pelanggan lama' + (ada.nama ? ': ' + ada.nama : '') : (no ? 'Pelanggan baru' : '');
+    if (ada && ada.nama && !S.pos.nama) { S.pos.nama = ada.nama; $('posNama').value = ada.nama; }
+  },
+  pelanggan: function () {
+    call('pelangganDaftar', {}).then(function (rows) {
+      S.plgRows = rows;
+      UI.open('Database pelanggan (' + rows.length + ')', '<div class="row" style="margin-bottom:10px"><input id="plgCari" placeholder="Cari nama / nomor HP…" oninput="POS.pelangganTabel()" style="flex:1">' +
+        '<button class="btn" onclick="POS.pelangganUnduh()">Unduh Excel (CSV)</button></div><div id="plgTbl"></div>', true);
+      POS.pelangganTabel();
+    }).catch(gagal);
+  },
+  pelangganTabel: function () {
+    var q = String(val('plgCari') || '').toLowerCase(), q2 = q.replace(/[^0-9]/g, '');
+    var rows = S.plgRows.filter(function (r) { return !q || r.nama.toLowerCase().indexOf(q) >= 0 || (q2 && (r.hp.indexOf(q2) >= 0 || ('0' + r.hp.slice(2)).indexOf(q2) >= 0)); });
+    $('plgTbl').innerHTML = rows.length ? '<div class="tbl-wrap"><table id="plgTabel"><tr><th>Nama</th><th>No. HP</th><th class="num">Kunjungan</th><th class="num">Total belanja</th><th>Terakhir</th><th></th></tr>' +
+      rows.map(function (r) {
+        return '<tr><td>' + esc(r.nama || '-') + '</td><td>' + esc(hpTampil(r.hp)) + '</td><td class="num">' + nf(r.kunjungan) + '</td><td class="num">' + nf(r.total) + '</td><td>' + esc(r.terakhir ? tglID(r.terakhir) : '') + '</td>' +
+          '<td><a class="btn btn-sm" href="https://wa.me/' + esc(r.hp) + '" target="_blank" rel="noopener">' + IC.wa + ' Chat</a></td></tr>';
+      }).join('') + '</table></div>' : '<div class="empty">' + (S.plgRows.length ? 'Tidak ada yang cocok.' : 'Belum ada pelanggan. Isi No. HP saat transaksi POS.') + '</div>';
+  },
+  pelangganUnduh: function () {
+    unduhCSV('Database_Pelanggan', [['Nama', 'No HP', 'Kunjungan', 'Total belanja', 'Pertama', 'Terakhir']].concat(S.plgRows.map(function (r) {
+      return [r.nama, '+' + r.hp, r.kunjungan, r.total, r.pertama, r.terakhir];
+    })));
   },
   riwayat: function () {
     call('posDaftar', { tanggal: val('posTgl') || today() }).then(function (r) {
@@ -548,7 +607,7 @@ var POS = {
         '<div class="stat"><div class="lbl">Tunai · Non-tunai · Bon</div><div class="val small" style="font-size:13px">' + nf(r.ringkas.tunai) + ' · ' + nf(r.ringkas.nontunai) + ' · ' + nf(r.ringkas.bon) + '</div></div></div>' +
         (r.daftar.length ? '<div class="tbl-wrap"><table><tr><th>No</th><th>Jam</th><th>Meja</th><th>Metode</th><th class="num">Total</th><th>Status</th><th></th></tr>' +
           r.daftar.map(function (t) {
-            return '<tr><td>' + esc(t.no) + '</td><td>' + esc(t.jam) + '</td><td>' + esc(t.meja) + (t.namaPelanggan ? '<div class="small muted">' + esc(t.namaPelanggan) + '</div>' : '') + '</td><td>' + esc(t.metode) + (t.pelanggan ? ' ' + esc(t.pelanggan) : '') + '</td><td class="num">' + nf(t.total) + '</td>' +
+            return '<tr><td>' + esc(t.no) + '</td><td>' + esc(t.jam) + '</td><td>' + esc(t.meja) + (t.namaPelanggan || t.noHP ? '<div class="small muted">' + esc([t.namaPelanggan, t.noHP ? hpTampil(t.noHP) : ''].filter(String).join(' · ')) + '</div>' : '') + '</td><td>' + esc(t.metode) + (t.pelanggan ? ' ' + esc(t.pelanggan) : '') + '</td><td class="num">' + nf(t.total) + '</td>' +
               '<td>' + (t.status === 'VOID' ? '<span class="badge b-bad">VOID</span>' : (t.rekap === 'DIKONFIRMASI' ? '<span class="badge b-ok">Dijurnal</span>' : t.rekap === 'MENUNGGU' ? '<span class="badge b-info">Menunggu konfirmasi</span>' : '<span class="badge b-warn">Belum tutup kasir</span>')) + '</td>' +
               '<td style="white-space:nowrap"><button class="btn btn-sm" onclick="POS.lihat(\'' + esc(t.no) + '\')">Struk</button>' +
               (t.status !== 'VOID' && can('posVoid') ? ' <button class="btn btn-sm btn-danger" onclick="POS.void(\'' + esc(t.no) + '\')">Void</button>' : '') + '</td></tr>';
@@ -698,6 +757,7 @@ VIEWS.pos = function () {
   var menu = POS.menuAktif();
   var alat = '<div class="row noprint" style="margin-bottom:12px"><div class="field" style="flex:0 1 180px"><label>Tanggal</label><input type="date" id="posTgl" value="' + today() + '"></div>' +
     '<button class="btn" onclick="POS.riwayat()">Riwayat transaksi</button>' +
+    (can('pelangganDaftar') ? '<button class="btn" onclick="POS.pelanggan()">Pelanggan</button>' : '') +
     (can('posLaporan') ? '<button class="btn" onclick="LK.buka()">' + IC.lr + ' Laporan kasir</button>' : '') +
     (can('posTutupKasir') ? '<button class="btn btn-dark" onclick="POS.tutup()">Tutup Kasir</button>' : '') + '</div>' +
     (S.boot.rekapMenunggu && can('posKonfirmasiDaftar') ? '<div class="notice noprint">' + S.boot.rekapMenunggu + ' rekap tutup kasir menunggu konfirmasi sebelum masuk Jurnal Umum. <a href="#" onclick="S.sub.jurnal=\'konfirmasi\';App.go(\'jurnal\');return false">Buka Konfirmasi Omset</a></div>' : '');
@@ -715,6 +775,8 @@ VIEWS.pos = function () {
     '<div class="cart" id="cart"><div class="card-head" style="margin:0"><h3>Pesanan</h3><button class="icon-btn pos-close" aria-label="Tutup keranjang" onclick="$(\'cart\').classList.remove(\'open\')">✕</button></div>' +
     '<div class="grid-meja"><div class="field"><label for="posMeja">No. meja</label><input id="posMeja" maxlength="20" placeholder="mis. 5" value="' + esc(S.pos.meja) + '" oninput="S.pos.meja=this.value"></div>' +
     '<div class="field"><label for="posNama">Nama pelanggan</label><input id="posNama" maxlength="60" placeholder="opsional" value="' + esc(S.pos.nama) + '" oninput="S.pos.nama=this.value"></div></div>' +
+    '<div class="field"><label for="posHP">No. HP / WhatsApp <span id="posHPInfo" class="muted" style="font-weight:400"></span></label><input id="posHP" type="tel" inputmode="tel" maxlength="20" placeholder="opsional, untuk kirim struk via WA" autocomplete="off" list="plgList" value="' + esc(S.pos.hp) + '" oninput="POS.isiHP(this)">' +
+    '<datalist id="plgList">' + (S.boot.pelanggan || []).map(function (x) { return '<option value="' + esc(hpTampil(x.hp)) + '">' + esc(x.nama) + '</option>'; }).join('') + '</datalist></div>' +
     '<div class="cart-items" id="cartItems"></div>' +
     '<div class="field"><label>Diskon (Rp)</label>' + moneyInput('posDiskon', S.pos.diskon) + '</div>' +
     '<div id="cartTot"></div>' +

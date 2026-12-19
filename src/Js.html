@@ -105,6 +105,144 @@ function call(action, data, diam) {
 }
 function gagal(e) { UI.toast(e.message || String(e), true); }
 
+/* ---------- Cetak langsung ke printer thermal Bluetooth (ESC/POS, mis. RPP02N 58 mm) ---------- */
+/** Ubah baris struk (POS.baris) jadi perintah ESC/POS. kol = jumlah huruf per baris (58 mm = 32). */
+function strukEscPos(L, kol) {
+  kol = kol || 32;
+  var out = [], ESC = 27, GS = 29;
+  var tulis = function (t) { for (var i = 0; i < t.length; i++) out.push(t.charCodeAt(i)); };
+  var ascii = function (t) {
+    return String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\u00B7/g, '-')
+      .replace(/[^\x20-\x7E]/g, ' ');
+  };
+  var potong = function (t, n) { // bungkus teks per kata
+    var hasil = [], t2 = ascii(t), b = t2.match(/^ */)[0].slice(0, n - 1); // pertahankan indentasi awal
+    t2.trim().split(/ +/).forEach(function (k) {
+      if (!k) return;
+      while (k.length > n) { if (b) { hasil.push(b); b = ''; } hasil.push(k.slice(0, n)); k = k.slice(n); }
+      if (!b.trim()) b += k; else if ((b + ' ' + k).length <= n) b += ' ' + k; else { hasil.push(b); b = k; }
+    });
+    if (b || !hasil.length) hasil.push(b);
+    return hasil;
+  };
+  out.push(ESC, 64); // reset printer
+  L.forEach(function (x) {
+    var g = ' ' + x.g + ' ', tengah = g.indexOf(' c ') >= 0, tebal = g.indexOf(' b ') >= 0, besar = g.indexOf(' big ') >= 0;
+    if (x.g === 'hr') { out.push(ESC, 97, 0); tulis(new Array(kol + 1).join('-') + '\n'); return; }
+    out.push(ESC, 97, tengah ? 1 : 0, ESC, 69, tebal ? 1 : 0, GS, 33, besar ? 1 : 0); // rata, tebal, tinggi ganda
+    if (tengah) { potong(x.l, kol).forEach(function (b) { tulis(b + '\n'); }); return; }
+    var kanan = ascii(x.r), kiri = potong(x.l, kanan ? kol - kanan.length - 1 : kol);
+    if (kanan && kanan.length >= kol - 1) { kiri = potong(x.l, kol); kiri.push(''); }
+    kiri.forEach(function (b, i) {
+      if (i < kiri.length - 1 || !kanan) return tulis(b + '\n');
+      tulis(b + new Array(Math.max(1, kol - b.length - kanan.length) + 1).join(' ') + kanan + '\n');
+    });
+  });
+  out.push(ESC, 69, 0, GS, 33, 0, ESC, 97, 0);
+  tulis('\n\n\n'); // dorong kertas agar bisa disobek
+  return new Uint8Array(out);
+}
+
+var BT = {
+  // Layanan BLE yang umum dipakai printer thermal murah (RPP02N, Xprinter, Goojprt, dll.)
+  LAYANAN: ['000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    '0000ff00-0000-1000-8000-00805f9b34fb', '0000ffe0-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb',
+    '0000ae30-0000-1000-8000-00805f9b34fb', '0000af30-0000-1000-8000-00805f9b34fb', '0000ff80-0000-1000-8000-00805f9b34fb'],
+  SPP: '00001101-0000-1000-8000-00805f9b34fb', // Bluetooth klasik (serial)
+  dev: null, ch: null, port: null,
+  bisa: function () { return !!(navigator.bluetooth || navigator.serial); },
+  nama: function () { try { return localStorage.getItem('dcr_printer_bt') || ''; } catch (e) { return ''; } },
+  info: function () {
+    if (!BT.bisa()) return 'Cetak Bluetooth butuh Google Chrome (Android / laptop). Di iPhone pakai tombol Cetak 58 mm atau Struk HP.';
+    var n = BT.nama();
+    return n ? 'Printer Bluetooth: <b>' + esc(n) + '</b> · <a href="#" onclick="BT.lupa();return false">ganti printer</a>' : 'Cetak Bluetooth: nyalakan printer, lalu pilih printernya saat diminta.';
+  },
+  lupa: function () {
+    try { localStorage.removeItem('dcr_printer_bt'); localStorage.removeItem('dcr_printer_mode'); } catch (e) { }
+    try { if (BT.dev && BT.dev.gatt.connected) BT.dev.gatt.disconnect(); } catch (e) { }
+    try { if (BT.port) BT.port.close(); } catch (e) { }
+    BT.dev = BT.ch = BT.port = null;
+    UI.toast('Printer dilupakan. Cetak berikutnya akan meminta pilih printer lagi.');
+    if (S.lastStruk) POS.struk(S.lastStruk);
+  },
+  mode: function (m) {
+    try { if (m === undefined) return localStorage.getItem('dcr_printer_mode') || ''; localStorage.setItem('dcr_printer_mode', m); } catch (e) { return ''; }
+  },
+  simpanNama: function (n) { try { localStorage.setItem('dcr_printer_bt', n || 'Printer'); } catch (e) { } },
+  /** BLE: sambungkan ke printer (memakai printer yang sudah dipilih bila masih ada). */
+  ble: function () {
+    var sambung = function (dev) {
+      BT.dev = dev;
+      return dev.gatt.connect().then(function (srv) { return srv.getPrimaryServices(); }).then(function (lay) {
+        return Promise.all(lay.map(function (l) { return l.getCharacteristics().catch(function () { return []; }); }));
+      }).then(function (semua) {
+        var ch = [].concat.apply([], semua).filter(function (c) { return c.properties.write || c.properties.writeWithoutResponse; })[0];
+        if (!ch) throw new Error('Printer tersambung tetapi tidak menerima data. Coba matikan-nyalakan printer.');
+        BT.ch = ch; BT.simpanNama(dev.name); BT.mode('ble'); return ch;
+      });
+    };
+    if (BT.ch && BT.dev && BT.dev.gatt.connected) return Promise.resolve(BT.ch);
+    if (BT.dev) return sambung(BT.dev);
+    var lama = navigator.bluetooth.getDevices ? navigator.bluetooth.getDevices().catch(function () { return []; }) : Promise.resolve([]);
+    return lama.then(function (d) {
+      var n = BT.nama(), cocok = d.filter(function (x) { return x.name === n; })[0];
+      if (cocok) return sambung(cocok).catch(function () { BT.dev = null; return BT.pilihBle().then(sambung); });
+      return BT.pilihBle().then(sambung);
+    });
+  },
+  pilihBle: function () { return navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BT.LAYANAN }); },
+  kirimBle: function (ch, data) {
+    var i = 0, ukuran = 100, tanpaBalas = ch.properties.writeWithoutResponse && ch.writeValueWithoutResponse;
+    var lanjut = function () {
+      if (i >= data.length) return Promise.resolve();
+      var bagian = data.slice(i, i + ukuran); i += ukuran;
+      var p = tanpaBalas ? ch.writeValueWithoutResponse(bagian) : (ch.writeValueWithResponse ? ch.writeValueWithResponse(bagian) : ch.writeValue(bagian));
+      return p.then(function () { return new Promise(function (r) { setTimeout(r, tanpaBalas ? 30 : 5); }); }).then(lanjut);
+    };
+    return lanjut();
+  },
+  /** Bluetooth klasik lewat Web Serial (Chrome laptop, Android baru). */
+  serial: function (data) {
+    var buka = BT.port ? Promise.resolve(BT.port) : navigator.serial.getPorts().then(function (p) {
+      var bt = p.filter(function (x) { var i = x.getInfo ? x.getInfo() : {}; return i.bluetoothServiceClassId; })[0];
+      return bt || navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [BT.SPP], filters: [{ bluetoothServiceClassId: BT.SPP }] });
+    });
+    return buka.then(function (port) {
+      BT.port = port;
+      return (port.writable ? Promise.resolve() : port.open({ baudRate: 9600 })).then(function () {
+        var w = port.writable.getWriter();
+        return w.write(data).then(function () { w.releaseLock(); BT.simpanNama('Printer Bluetooth (serial)'); });
+      });
+    });
+  },
+  cetak: function () {
+    if (!S.lastStruk) return;
+    if (!navigator.bluetooth && !navigator.serial)
+      return UI.toast('Browser ini belum bisa cetak Bluetooth. Pakai Google Chrome di Android / laptop, atau tombol Cetak 58 mm.', true);
+    var data = strukEscPos(POS.baris(S.lastStruk), 32);
+    UI.toast('Mengirim ke printer…');
+    var lewatBle = function () { return BT.ble().then(function (ch) { return BT.kirimBle(ch, data); }); };
+    // BLE dulu; bila printer tidak muncul / bukan BLE, coba Bluetooth klasik (serial) bila browser mendukung
+    var serial = function () {
+      BT.mode('serial');
+      return BT.serial(data).catch(function (e) {
+        if (e && e.name === 'SecurityError') throw new Error('ULANG');
+        throw e;
+      });
+    };
+    var jalan = navigator.bluetooth && BT.mode() !== 'serial' ? lewatBle().catch(function (e) { if (navigator.serial) return serial(); throw e; }) : serial();
+    jalan.then(function () { UI.toast('Struk terkirim ke printer.'); POS.struk(S.lastStruk); })
+      .catch(function (e) {
+        BT.ch = null;
+        if (e && e.message === 'ULANG') return UI.toast('Printer memakai Bluetooth klasik. Tekan Cetak Bluetooth sekali lagi.');
+        if (e && e.name === 'NotFoundError' && BT.mode() === 'serial' && navigator.bluetooth) BT.mode('');
+        if (e && e.name === 'NotFoundError') return UI.toast('Tidak ada printer yang dipilih. Pastikan printer menyala & Bluetooth HP aktif, lalu coba lagi.', true);
+        UI.toast('Gagal cetak Bluetooth: ' + (e && e.message || e) + '. Matikan-nyalakan printer lalu coba lagi.', true);
+      });
+  }
+};
+
 /* ---------- Ekspor & cetak ---------- */
 function unduhCSV(nama, rows) {
   var csv = rows.map(function (r) { return r.map(function (c) { var s = String(c === undefined || c === null ? '' : c); return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';'); }).join('\r\n');
@@ -390,9 +528,11 @@ var POS = {
     UI.open('Struk ' + st.no, POS.strukHTML(st) +
       '<div class="modal-foot struk-aksi"><button class="btn" onclick="POS.gambar()">' + IC.wa + ' Struk HP (gambar)</button>' +
       (st.noHP ? '<button class="btn btn-wa" onclick="POS.wa()">' + IC.wa + ' Kirim WA ke ' + esc(hpTampil(st.noHP)) + '</button>' : '<button class="btn" onclick="POS.wa()">' + IC.wa + ' Kirim WA</button>') +
+      '<button class="btn btn-primary" onclick="BT.cetak()">' + IC.print + ' Cetak Bluetooth</button>' +
       '<button class="btn" onclick="POS.cetak(58)">' + IC.print + ' Cetak 58 mm</button>' +
       '<button class="btn" onclick="POS.cetak(80)">' + IC.print + ' Cetak 80 mm / PDF</button>' +
-      '<button class="btn btn-primary" onclick="UI.close()">Selesai</button></div>');
+      '<button class="btn" onclick="UI.close()">Selesai</button></div>' +
+      '<p class="small muted" style="margin:6px 0 0">' + BT.info() + '</p>');
   },
   cetak: function (lebar) {
     $('printArea').innerHTML = POS.strukHTML(S.lastStruk, lebar || 58);

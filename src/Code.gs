@@ -25,12 +25,14 @@ var SH = {
   MENU_FOTO: ['ID', 'Foto'],
   POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'OPR', 'Meja', 'KodePelanggan', 'SubHalal', 'SubAlkohol', 'Diskon',
     'NetHalal', 'NetAlkohol', 'PajakHalal', 'PajakAlkohol', 'ServHalal', 'ServAlkohol', 'Total', 'Metode',
-    'Dibayar', 'Kembali', 'Status', 'TanggalRekap', 'Catatan', 'NamaPelanggan'],
+    'Dibayar', 'Kembali', 'Status', 'TanggalRekap', 'Catatan', 'NamaPelanggan', 'NoHP'],
   POS_DETAIL: ['No', 'IDMenu', 'Nama', 'Kelompok', 'Qty', 'Harga', 'Subtotal', 'Catatan'],
   // Satu baris = satu transaksi (seperti NPDC): akun debit, akun kredit, jumlah.
   JURNAL: ['ID', 'Tanggal', 'OPR', 'Keterangan', 'AkunDebit', 'NamaDebit', 'KontakDebit', 'AkunKredit', 'NamaKredit',
     'KontakKredit', 'Jumlah', 'Kelompok', 'Sumber', 'Ref', 'DibuatPada'],
   KONTAK: ['Kode', 'Nama', 'Jenis', 'Alamat', 'Bank', 'NoRek', 'AtasNama', 'Aktif'],
+  // Database pelanggan POS (kunci = nomor HP format 62…). Jumlah kunjungan & belanja dihitung dari POS_TRANSAKSI.
+  PELANGGAN: ['NoHP', 'Nama', 'Pertama', 'Terakhir'],
   STOK_OPNAME: ['Tanggal', 'NamaBarang', 'Satuan', 'Qty', 'Harga', 'Total', 'Kelompok'],
   SALDO_AWAL: ['Kode', 'Kontak', 'Saldo'],
   PENGGUNA: ['Kode', 'Nama', 'Peran', 'PinHash', 'Aktif'],
@@ -43,7 +45,8 @@ var SH = {
 
 // Kolom yang harus disimpan sebagai teks (supaya tanggal tidak diubah otomatis oleh Sheet)
 var TEKS = {
-  AKUN: ['Kode'], MENU: ['ID'], MENU_FOTO: ['ID'], POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'TanggalRekap', 'KodePelanggan'],
+  AKUN: ['Kode'], MENU: ['ID'], MENU_FOTO: ['ID'], POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'TanggalRekap', 'KodePelanggan', 'NoHP'],
+  PELANGGAN: ['NoHP', 'Pertama', 'Terakhir'],
   POS_DETAIL: ['No', 'IDMenu'], JURNAL: ['ID', 'Tanggal', 'AkunDebit', 'KontakDebit', 'AkunKredit', 'KontakKredit', 'Ref', 'DibuatPada'],
   KONTAK: ['Kode', 'NoRek'], STOK_OPNAME: ['Tanggal'], SALDO_AWAL: ['Kode', 'Kontak'],
   PENGGUNA: ['Kode'], PENGATURAN: ['Kunci', 'Nilai'], LOG: ['Waktu'],
@@ -65,6 +68,7 @@ var IZIN = {
   posStruk: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
   posLaporan: ['KASIR', 'OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
   posHapus: ['ADMIN'],
+  pelangganDaftar: ['KASIR', 'SPV', 'ADMIN', 'PEMILIK'],
   jurnalSimpan: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalHapus: ['OPERATOR', 'SPV', 'ADMIN'],
   jurnalDaftar: ['OPERATOR', 'SPV', 'ADMIN', 'PEMILIK'],
@@ -239,9 +243,9 @@ function setup() {
 }
 
 function ensureSetup_() {
-  if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO') || !sheet_('REKAP_KASIR')) setup();
+  if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO') || !sheet_('REKAP_KASIR') || !sheet_('PELANGGAN')) setup();
   if (PropertiesService.getScriptProperties().getProperty('JURNAL_SATU_BARIS') !== '1') migrasiJurnalSatuBaris();
-  if (PropertiesService.getScriptProperties().getProperty('SKEMA_POS') !== '2') lengkapiJudulKolom_('POS_TRANSAKSI');
+  if (PropertiesService.getScriptProperties().getProperty('SKEMA_POS') !== '3') lengkapiJudulKolom_('POS_TRANSAKSI');
 }
 
 /** Sheet lama: tambahkan judul kolom baru (mis. NamaPelanggan) di ujung kanan baris judul. */
@@ -251,7 +255,7 @@ function lengkapiJudulKolom_(nama) {
     var ada = sh.getRange(1, 1, 1, head.length).getValues()[0];
     head.forEach(function (h, i) { if (!ada[i]) sh.getRange(1, i + 1).setValues([[h]]); });
   }
-  if (nama === 'POS_TRANSAKSI') PropertiesService.getScriptProperties().setProperty('SKEMA_POS', '2');
+  if (nama === 'POS_TRANSAKSI') PropertiesService.getScriptProperties().setProperty('SKEMA_POS', '3');
 }
 
 function pasangTriggerTutupKasir() {
@@ -522,6 +526,7 @@ AKSI.bootstrap = function (d, user) {
     }),
     izin: Object.keys(IZIN).filter(function (k) { return IZIN[k].indexOf(user.peran) >= 0; }),
     rekapMenunggu: rows_('REKAP_KASIR').filter(function (r) { return r.Status === 'MENUNGGU'; }).length,
+    pelanggan: rows_('PELANGGAN').map(function (r) { return { hp: String(r.NoHP), nama: String(r.Nama || '') }; }),
     hariIni: hariIni_()
   };
 };
@@ -976,6 +981,31 @@ function tglIndo_(t) {
 }
 
 // ===================== POS =====================
+/** Nomor HP → format internasional tanpa '+' (0812… / +62 812… / 812… → 62812…). Kosong → ''. */
+function normHP_(v) {
+  var s = String(v || '').replace(/[^0-9]/g, '');
+  if (!s) return '';
+  if (s.indexOf('0') === 0) s = '62' + s.slice(1);
+  else if (s.indexOf('8') === 0) s = '62' + s;
+  if (s.length < 9 || s.length > 15) throw new Error('Nomor HP tidak valid: ' + v);
+  return s;
+}
+
+/** Database pelanggan: nomor HP, nama, jumlah kunjungan & total belanja (struk VOID tidak dihitung). */
+AKSI.pelangganDaftar = function () {
+  var st = {};
+  rows_('POS_TRANSAKSI').forEach(function (t) {
+    var hp = String(t.NoHP || '');
+    if (!hp || t.Status === 'VOID') return;
+    var x = st[hp] || (st[hp] = { kunjungan: 0, total: 0 });
+    x.kunjungan++; x.total += Number(t.Total) || 0;
+  });
+  return rows_('PELANGGAN').map(function (r) {
+    var x = st[String(r.NoHP)] || { kunjungan: 0, total: 0 };
+    return { hp: String(r.NoHP), nama: String(r.Nama || ''), pertama: String(r.Pertama || ''), terakhir: String(r.Terakhir || ''), kunjungan: x.kunjungan, total: x.total };
+  }).sort(function (a, b) { return a.terakhir < b.terakhir ? 1 : a.terakhir > b.terakhir ? -1 : 0; });
+};
+
 AKSI.posSimpan = function (d, user) {
   var menu = {};
   rows_('MENU').forEach(function (m) { menu[String(m.ID)] = m; });
@@ -998,6 +1028,9 @@ AKSI.posSimpan = function (d, user) {
     var k = rows_('KONTAK').filter(function (x) { return String(x.Kode) === String(d.kodePelanggan); })[0];
     if (k) namaPlg = String(k.Nama);
   }
+  var noHP = normHP_(d.noHP);
+  var plg = noHP ? rows_('PELANGGAN').filter(function (x) { return String(x.NoHP) === noHP; })[0] : null;
+  if (noHP && !namaPlg && plg) namaPlg = String(plg.Nama || '');
   var dibayar = metode === 'TUNAI' ? rp_(d.dibayar) : hitung.total;
   if (metode === 'TUNAI' && dibayar < hitung.total) throw new Error('Uang diterima kurang dari total.');
   if (metode === 'BON') dibayar = 0;
@@ -1009,9 +1042,13 @@ AKSI.posSimpan = function (d, user) {
     NetHalal: hitung.netH, NetAlkohol: hitung.netA, PajakHalal: hitung.pajakH, PajakAlkohol: hitung.pajakA,
     ServHalal: hitung.servH, ServAlkohol: hitung.servA, Total: hitung.total, Metode: metode, Dibayar: dibayar,
     Kembali: metode === 'TUNAI' ? dibayar - hitung.total : 0, Status: metode === 'BON' ? 'BON' : 'LUNAS', TanggalRekap: '', Catatan: d.catatan || '',
-    NamaPelanggan: namaPlg
+    NamaPelanggan: namaPlg, NoHP: noHP
   };
   append_('POS_TRANSAKSI', [trx]);
+  if (noHP) {
+    if (plg) updateRow_('PELANGGAN', plg._row, { NoHP: noHP, Nama: namaPlg || String(plg.Nama || ''), Pertama: String(plg.Pertama || trx.Tanggal), Terakhir: trx.Tanggal });
+    else append_('PELANGGAN', [{ NoHP: noHP, Nama: namaPlg, Pertama: trx.Tanggal, Terakhir: trx.Tanggal }]);
+  }
   append_('POS_DETAIL', detail.map(function (x) { x.No = no; return x; }));
   log_(user, 'POS_SIMPAN', { no: no, total: hitung.total });
   return strukDari_(trx, detail);
@@ -1033,7 +1070,7 @@ function hitungStruk_(subH, subA, diskon, tarifPb1, tarifServ) {
 function strukDari_(t, detail) {
   return {
     no: t.No, tanggal: t.Tanggal, jam: t.Jam, opr: String(t.OPR), meja: t.Meja, pelanggan: String(t.KodePelanggan || ''),
-    namaPelanggan: String(t.NamaPelanggan || ''),
+    namaPelanggan: String(t.NamaPelanggan || ''), noHP: String(t.NoHP || ''),
     items: detail.map(function (x) { return { nama: x.Nama, qty: Number(x.Qty), harga: Number(x.Harga), subtotal: Number(x.Subtotal), kelompok: x.Kelompok }; }),
     subtotal: Number(t.SubHalal) + Number(t.SubAlkohol), diskon: Number(t.Diskon),
     service: Number(t.ServHalal) + Number(t.ServAlkohol), pajak: Number(t.PajakHalal) + Number(t.PajakAlkohol),
@@ -1061,7 +1098,7 @@ AKSI.posDaftar = function (d) {
     }
     // rekap: '' (belum tutup kasir) · MENUNGGU (menunggu konfirmasi) · DIKONFIRMASI (sudah dijurnal)
     var rekap = !t.TanggalRekap ? '' : (statusRekap[String(t.No)] || 'DIKONFIRMASI');
-    return { no: String(t.No), jam: t.Jam, meja: t.Meja, pelanggan: String(t.KodePelanggan || ''), namaPelanggan: String(t.NamaPelanggan || ''), total: Number(t.Total), metode: t.Metode, status: t.Status, opr: String(t.OPR), rekap: rekap };
+    return { no: String(t.No), jam: t.Jam, meja: t.Meja, pelanggan: String(t.KodePelanggan || ''), namaPelanggan: String(t.NamaPelanggan || ''), noHP: String(t.NoHP || ''), total: Number(t.Total), metode: t.Metode, status: t.Status, opr: String(t.OPR), rekap: rekap };
   }).reverse();
   return { tanggal: tgl, daftar: daftar, ringkas: ringkas };
 };

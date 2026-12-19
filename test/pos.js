@@ -31,10 +31,27 @@ cek('Struk dibuka ulang tetap memuat nama pelanggan', ok(KSR, 'posStruk', { no: 
 const daftar = ok(KSR, 'posDaftar', {}).daftar;
 cek('Riwayat memuat nama pelanggan', daftar.some(t => t.no === s1.no && t.namaPelanggan === 'Budi'));
 
+// Nomor HP pelanggan → database pelanggan + struk bisa dikirim via WA
+cek('Sheet lama mendapat judul kolom NoHP', pos.data[0][23] === 'NoHP', pos.data[0].slice(20));
+const h1 = ok(KSR, 'posSimpan', { items: [{ id, qty: 1 }], metode: 'QRIS', namaPelanggan: 'Sari', noHP: '0812-3456 7890' });
+cek('Nomor HP dinormalkan ke 62…', h1.noHP === '6281234567890', h1);
+const h2 = ok(KSR, 'posSimpan', { items: [{ id, qty: 2 }], metode: 'QRIS', noHP: '+62 812 3456 7890' });
+cek('Pelanggan lama: nama terisi otomatis dari database', h2.namaPelanggan === 'Sari' && h2.noHP === '6281234567890', h2);
+cek('Nomor HP tidak valid ditolak', !api(KSR, 'posSimpan', { items: [{ id, qty: 1 }], metode: 'QRIS', noHP: '12' }).ok);
+ok(KSR, 'posSimpan', { items: [{ id, qty: 1 }], metode: 'TUNAI', dibayar: 45000, namaPelanggan: 'Wayan', noHP: '81999000111' });
+const plg = ok(KSR, 'pelangganDaftar', {});
+const sari = plg.find(p => p.hp === '6281234567890');
+cek('Database pelanggan: 2 pelanggan, Sari 2 kunjungan 135.000', plg.length === 2 && sari && sari.nama === 'Sari' && sari.kunjungan === 2 && sari.total === 135000, plg);
+cek('Bootstrap memuat daftar pelanggan', ok(KSR, 'bootstrap').pelanggan.some(p => p.hp === '6281999000111' && p.nama === 'Wayan'));
+cek('Struk dibuka ulang memuat nomor HP', ok(KSR, 'posStruk', { no: h1.no }).noHP === '6281234567890');
+cek('Riwayat memuat nomor HP', ok(KSR, 'posDaftar', {}).daftar.some(t => t.no === h2.no && t.noHP === '6281234567890'));
+ok(ADM, 'posVoid', { no: h2.no, alasan: 'uji' });
+cek('Struk VOID tidak dihitung di database pelanggan', ok(KSR, 'pelangganDaftar', {}).find(p => p.hp === '6281234567890').kunjungan === 1);
+
 const tk = ok(KSR, 'posTutupKasir', {});
 const rk = ok(ADM, 'posKonfirmasiDaftar', {}).menunggu.filter(r => r.id === tk.rekap)[0];
 const kas = rk.sistem.find(p => p.akunDebit === '112'), bank = rk.sistem.find(p => p.akunDebit === '113');
-cek('Tunai masuk Kas (112), QRIS + Transfer masuk Bank (113)', kas && kas.nominal === 45000 && bank && bank.nominal === 135000, rk.sistem);
+cek('Tunai masuk Kas (112), QRIS + Transfer masuk Bank (113)', kas && kas.nominal === 90000 && bank && bank.nominal === 180000, rk.sistem);
 
 console.log(gagal ? '\n' + gagal + ' UJI POS GAGAL' : '\nSEMUA UJI POS LULUS');
 process.exit(gagal ? 1 : 0);

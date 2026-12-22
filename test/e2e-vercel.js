@@ -36,7 +36,31 @@ const OUT = path.join(__dirname, 'shots'); fs.mkdirSync(OUT, { recursive: true }
   await p.click('#btnBayar'); await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle();
   ok('Transaksi POS tersimpan & struk tampil', (await p.textContent('#modalBody')).includes('POS-000001'));
   await p.screenshot({ path: OUT + '/v02_struk.png' });
-  await p.click('#modalBody .btn-primary:has-text("Selesai")');
+  await p.click('#modalBody button:has-text("Selesai")');
+
+  // Charge kartu bank: isi persentase di Pengaturan, lalu bayar pakai kartu
+  await p.evaluate(() => { S.sub.set = 'profil'; App.go('set'); }); await idle();
+  await p.fill('#st_TARIF_PB1', '10'); await p.fill('#st_TARIF_KARTU', '2,5');
+  await p.screenshot({ path: OUT + '/v05_charge_pengaturan.png' });
+  await p.click('#setBody button:has-text("Simpan")'); await idle();
+  await p.evaluate(() => App.go('pos')); await idle();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.evaluate(() => { document.getElementById('toast').style.visibility = 'hidden'; });
+  await p.evaluate(() => { POS.tambah('M0001'); POS.tambah('M0003'); POS.bayar(); });
+  ok('Tunai: tanpa charge', (await p.textContent('#modalTitle')).includes('66.000') && !(await p.isVisible('#payCharge')));
+  await p.click('#payGrid button[data-m="EDC"]');
+  const isi = await p.textContent('#payCharge');
+  ok('Kartu: rincian charge 2,5% setelah pajak', /66\.000/.test(isi) && /2,5%/.test(isi) && /1\.650/.test(isi) && /67\.650/.test(isi), isi);
+  await p.screenshot({ path: OUT + '/v06_charge_bayar.png' });
+  await p.click('#payGrid button[data-m="QRIS"]');
+  ok('Ganti ke QRIS: charge hilang', (await p.textContent('#modalTitle')).includes('66.000') && !(await p.isVisible('#payCharge')));
+  await p.click('#payGrid button[data-m="EDC"]');
+  await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle();
+  ok('Struk memuat charge kartu setelah PB1', /PB1\s*6\.000\s*Extra Charge\s*1\.650\s*TOTAL\s*67\.650/.test(await p.textContent('#modalBody')));
+  await p.screenshot({ path: OUT + '/v07_charge_struk.png' });
+  await p.click('#modalBody button:has-text("Selesai")');
+  await p.evaluate(() => { document.getElementById('toast').style.visibility = ''; });
+  await p.setViewportSize({ width: 1366, height: 820 });
 
   // Hapus menu
   await p.evaluate(() => { S.sub.set = 'menu'; App.go('set'); }); await idle();

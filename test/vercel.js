@@ -72,7 +72,7 @@ const sumberGS = [
   await sama('Login ADM/123456', 'login', ['ADM', '123456'], 'L');
   await api('Bootstrap', 'L', 'bootstrap');
   await sama('Masuk sebagai kasir', 'masukTanpaLogin', ['KASIR'], 'KSR');
-  await api('Pengaturan', 'ADM', 'pengaturanSimpan', { MULAI_BUKU: '2026-01-01', TARIF_PB1: '10', TARIF_SERVICE: '5', NAMA_RESTO: 'DC Resto Uji' });
+  await api('Pengaturan', 'ADM', 'pengaturanSimpan', { MULAI_BUKU: '2026-01-01', TARIF_PB1: '10', TARIF_SERVICE: '5', TARIF_KARTU: '2,5', NAMA_RESTO: 'DC Resto Uji' });
   await api('Kontak pelanggan', 'ADM', 'kontakSimpan', { jenis: 'CS', nama: 'NPDC' });
   await api('Kontak supplier', 'ADM', 'kontakSimpan', { jenis: 'SP', nama: 'Toko Bir' });
   await api('Menu 1', 'ADM', 'menuSimpan', { nama: 'Nasi Goreng', harga: 50000, kelompok: 'HALAL', foto: 'data:image/jpeg;base64,AAAA' });
@@ -86,6 +86,7 @@ const sumberGS = [
   await api('POS tunai', 'KSR', 'posSimpan', { items: [{ id: 'M0001', qty: 2 }, { id: 'M0002', qty: 1 }], metode: 'TUNAI', dibayar: 200000, meja: '3' });
   await api('POS QRIS', 'KSR', 'posSimpan', { items: [{ id: 'M0001', qty: 1 }], metode: 'QRIS', diskon: 5000 });
   await api('POS bon', 'KSR', 'posSimpan', { items: [{ id: 'M0002', qty: 2 }], metode: 'BON', kodePelanggan: 'CS001' });
+  await api('POS kartu + charge', 'KSR', 'posSimpan', { items: [{ id: 'M0001', qty: 1 }, { id: 'M0002', qty: 1 }], metode: 'EDC' });
   await api('POS keranjang kosong', 'KSR', 'posSimpan', { items: [], metode: 'TUNAI' });
   await api('Void struk', 'ADM', 'posVoid', { no: 'POS-000002', alasan: 'salah input' });
   await api('Daftar POS', 'KSR', 'posDaftar');

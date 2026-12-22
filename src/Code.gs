@@ -25,7 +25,7 @@ var SH = {
   MENU_FOTO: ['ID', 'Foto'],
   POS_TRANSAKSI: ['No', 'Tanggal', 'Jam', 'OPR', 'Meja', 'KodePelanggan', 'SubHalal', 'SubAlkohol', 'Diskon',
     'NetHalal', 'NetAlkohol', 'PajakHalal', 'PajakAlkohol', 'ServHalal', 'ServAlkohol', 'Total', 'Metode',
-    'Dibayar', 'Kembali', 'Status', 'TanggalRekap', 'Catatan', 'NamaPelanggan', 'NoHP'],
+    'Dibayar', 'Kembali', 'Status', 'TanggalRekap', 'Catatan', 'NamaPelanggan', 'NoHP', 'ChargeHalal', 'ChargeAlkohol'],
   POS_DETAIL: ['No', 'IDMenu', 'Nama', 'Kelompok', 'Qty', 'Harga', 'Subtotal', 'Catatan'],
   // Satu baris = satu transaksi (seperti NPDC): akun debit, akun kredit, jumlah.
   JURNAL: ['ID', 'Tanggal', 'OPR', 'Keterangan', 'AkunDebit', 'NamaDebit', 'KontakDebit', 'AkunKredit', 'NamaKredit',
@@ -178,6 +178,7 @@ var PENGATURAN_AWAL = {
   MULAI_BUKU: '',
   TARIF_PB1: '0',
   TARIF_SERVICE: '0',
+  TARIF_KARTU: '0', // charge kartu bank (EDC), dihitung dari total setelah pajak
   CATATAN_STRUK: 'Thank you · Terima kasih',
   NO_JU: '0', NO_AL: '0', NO_POS: '0', SALT: ''
 };
@@ -245,7 +246,7 @@ function setup() {
 function ensureSetup_() {
   if (PropertiesService.getScriptProperties().getProperty('SETUP_OK') !== '1' || !sheet_('MENU_FOTO') || !sheet_('REKAP_KASIR') || !sheet_('PELANGGAN')) setup();
   if (PropertiesService.getScriptProperties().getProperty('JURNAL_SATU_BARIS') !== '1') migrasiJurnalSatuBaris();
-  if (PropertiesService.getScriptProperties().getProperty('SKEMA_POS') !== '3') lengkapiJudulKolom_('POS_TRANSAKSI');
+  if (PropertiesService.getScriptProperties().getProperty('SKEMA_POS') !== '4') lengkapiJudulKolom_('POS_TRANSAKSI');
 }
 
 /** Sheet lama: tambahkan judul kolom baru (mis. NamaPelanggan) di ujung kanan baris judul. */
@@ -255,7 +256,7 @@ function lengkapiJudulKolom_(nama) {
     var ada = sh.getRange(1, 1, 1, head.length).getValues()[0];
     head.forEach(function (h, i) { if (!ada[i]) sh.getRange(1, i + 1).setValues([[h]]); });
   }
-  if (nama === 'POS_TRANSAKSI') PropertiesService.getScriptProperties().setProperty('SKEMA_POS', '3');
+  if (nama === 'POS_TRANSAKSI') PropertiesService.getScriptProperties().setProperty('SKEMA_POS', '4');
 }
 
 function pasangTriggerTutupKasir() {
@@ -652,11 +653,12 @@ AKSI.menuImpor = function (d, user) {
 
 // ---------- PENGATURAN ----------
 AKSI.pengaturanSimpan = function (d, user) {
-  var boleh = ['NAMA_RESTO', 'ALAMAT', 'TAGLINE', 'MULAI_BUKU', 'TARIF_PB1', 'TARIF_SERVICE', 'CATATAN_STRUK'];
+  var boleh = ['NAMA_RESTO', 'ALAMAT', 'TAGLINE', 'MULAI_BUKU', 'TARIF_PB1', 'TARIF_SERVICE', 'TARIF_KARTU', 'CATATAN_STRUK'];
   Object.keys(d).forEach(function (k) {
     if (boleh.indexOf(k) < 0) return;
     var v = String(d[k]);
-    if ((k === 'TARIF_PB1' || k === 'TARIF_SERVICE') && !(Number(v) >= 0 && Number(v) <= 30)) throw new Error('Tarif harus 0–30%.');
+    if (/^TARIF_/.test(k)) v = v.trim().replace(',', '.') || '0'; // "2,5" → 2.5
+    if (/^TARIF_/.test(k) && !(Number(v) >= 0 && Number(v) <= 30)) throw new Error('Tarif harus 0–30%.');
     if (k === 'MULAI_BUKU' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('Tanggal mulai buku tidak valid.');
     setSet_(k, v);
   });
@@ -1019,8 +1021,9 @@ AKSI.posSimpan = function (d, user) {
     if (m.Kelompok === 'ALKOHOL') subA += sub; else subH += sub;
     detail.push({ IDMenu: String(m.ID), Nama: m.Nama, Kelompok: m.Kelompok, Qty: qty, Harga: harga, Subtotal: sub, Catatan: i.catatan || '' });
   });
-  var hitung = hitungStruk_(subH, subA, rp_(d.diskon), Number(getSet_('TARIF_PB1')) || 0, Number(getSet_('TARIF_SERVICE')) || 0);
   var metode = String(d.metode || '');
+  var hitung = hitungStruk_(subH, subA, rp_(d.diskon), Number(getSet_('TARIF_PB1')) || 0, Number(getSet_('TARIF_SERVICE')) || 0,
+    metode === 'EDC' ? Number(getSet_('TARIF_KARTU')) || 0 : 0);
   if (['TUNAI', 'EDC', 'QRIS', 'TRANSFER', 'BON'].indexOf(metode) < 0) throw new Error('Pilih metode bayar.');
   if (metode === 'BON' && !d.kodePelanggan) throw new Error('Bon wajib memilih pelanggan.');
   var namaPlg = String(d.namaPelanggan || '').trim().slice(0, 60);
@@ -1042,7 +1045,7 @@ AKSI.posSimpan = function (d, user) {
     NetHalal: hitung.netH, NetAlkohol: hitung.netA, PajakHalal: hitung.pajakH, PajakAlkohol: hitung.pajakA,
     ServHalal: hitung.servH, ServAlkohol: hitung.servA, Total: hitung.total, Metode: metode, Dibayar: dibayar,
     Kembali: metode === 'TUNAI' ? dibayar - hitung.total : 0, Status: metode === 'BON' ? 'BON' : 'LUNAS', TanggalRekap: '', Catatan: d.catatan || '',
-    NamaPelanggan: namaPlg, NoHP: noHP
+    NamaPelanggan: namaPlg, NoHP: noHP, ChargeHalal: hitung.chargeH, ChargeAlkohol: hitung.chargeA
   };
   append_('POS_TRANSAKSI', [trx]);
   if (noHP) {
@@ -1054,8 +1057,8 @@ AKSI.posSimpan = function (d, user) {
   return strukDari_(trx, detail);
 };
 
-/** Diskon dibagi proporsional ke halal/alkohol; pajak & service dihitung per kelompok. */
-function hitungStruk_(subH, subA, diskon, tarifPb1, tarifServ) {
+/** Diskon dibagi proporsional ke halal/alkohol; pajak & service dihitung per kelompok. Charge kartu dihitung paling akhir, dari total setelah pajak. */
+function hitungStruk_(subH, subA, diskon, tarifPb1, tarifServ, tarifKartu) {
   var sub = subH + subA;
   diskon = Math.min(Math.max(0, diskon || 0), sub);
   var diskA = sub ? Math.round(diskon * subA / sub) : 0;
@@ -1063,8 +1066,11 @@ function hitungStruk_(subH, subA, diskon, tarifPb1, tarifServ) {
   var netH = subH - diskH, netA = subA - diskA;
   var servH = Math.round(netH * tarifServ / 100), servA = Math.round(netA * tarifServ / 100);
   var pajakH = Math.round((netH + servH) * tarifPb1 / 100), pajakA = Math.round((netA + servA) * tarifPb1 / 100);
+  var totalH = netH + servH + pajakH, totalA = netA + servA + pajakA;
+  var charge = Math.round((totalH + totalA) * (tarifKartu || 0) / 100);
+  var chargeA = totalH + totalA ? Math.round(charge * totalA / (totalH + totalA)) : 0;
   return { diskon: diskon, netH: netH, netA: netA, servH: servH, servA: servA, pajakH: pajakH, pajakA: pajakA,
-    total: netH + netA + servH + servA + pajakH + pajakA };
+    chargeH: charge - chargeA, chargeA: chargeA, total: totalH + totalA + charge };
 }
 
 function strukDari_(t, detail) {
@@ -1074,6 +1080,7 @@ function strukDari_(t, detail) {
     items: detail.map(function (x) { return { nama: x.Nama, qty: Number(x.Qty), harga: Number(x.Harga), subtotal: Number(x.Subtotal), kelompok: x.Kelompok }; }),
     subtotal: Number(t.SubHalal) + Number(t.SubAlkohol), diskon: Number(t.Diskon),
     service: Number(t.ServHalal) + Number(t.ServAlkohol), pajak: Number(t.PajakHalal) + Number(t.PajakAlkohol),
+    charge: (Number(t.ChargeHalal) || 0) + (Number(t.ChargeAlkohol) || 0),
     total: Number(t.Total), metode: t.Metode, dibayar: Number(t.Dibayar), kembali: Number(t.Kembali), status: t.Status,
     tanggalRekap: t.TanggalRekap
   };
@@ -1154,24 +1161,26 @@ function jurnalRekapStruk_(trx, balik) {
       var net = Number(h ? t.NetHalal : t.NetAlkohol) || 0;
       var pajak = Number(h ? t.PajakHalal : t.PajakAlkohol) || 0;
       var serv = Number(h ? t.ServHalal : t.ServAlkohol) || 0;
-      if (!(net + pajak + serv)) return;
+      var charge = Number(h ? t.ChargeHalal : t.ChargeAlkohol) || 0;
+      if (!(net + pajak + serv + charge)) return;
       var cara = t.Metode === 'TUNAI' ? 'TUNAI' : (t.Metode === 'BON' ? 'BON' : 'NONTUNAI');
       var kunci = kel + '|' + cara + '|' + (cara === 'BON' ? t.KodePelanggan : '');
-      if (!grup[kunci]) grup[kunci] = { kel: kel, cara: cara, kontak: cara === 'BON' ? String(t.KodePelanggan) : '', net: 0, pajak: 0, serv: 0, no: [] };
+      if (!grup[kunci]) grup[kunci] = { kel: kel, cara: cara, kontak: cara === 'BON' ? String(t.KodePelanggan) : '', net: 0, pajak: 0, serv: 0, charge: 0, no: [] };
       var g = grup[kunci];
-      g.net += net; g.pajak += pajak; g.serv += serv; g.no.push(String(t.No));
+      g.net += net; g.pajak += pajak; g.serv += serv; g.charge += charge; g.no.push(String(t.No));
     });
   });
   var nama = { TUNAI: 'TUNAI', NONTUNAI: 'EDC/QRIS/TRANSFER', BON: 'BON' };
   var hasil = [];
-  // satu transaksi = satu pasangan debit-kredit: omset, service, dan PB1 dicatat terpisah
+  // satu transaksi = satu pasangan debit-kredit: omset, service, PB1, dan charge kartu dicatat terpisah
   Object.keys(grup).sort().forEach(function (k) {
     var g = grup[k], alk = g.kel === 'ALKOHOL';
     var kas = g.cara === 'TUNAI' ? '112' : (g.cara === 'NONTUNAI' ? '113' : '130');
     var akhir = nama[g.cara] + (g.kontak ? ' ' + g.kontak : '');
     [[alk ? '410' : (g.cara === 'BON' ? '402' : '401'), g.net, 'OMSET ' + (alk ? 'ALKOHOL ' : '') + akhir],
       ['221', g.serv, 'SERVICE ' + (alk ? 'ALKOHOL ' : '') + akhir],
-      ['220', g.pajak, 'PB1 ' + (alk ? 'ALKOHOL ' : '') + akhir]].forEach(function (x) {
+      ['220', g.pajak, 'PB1 ' + (alk ? 'ALKOHOL ' : '') + akhir],
+      [alk ? '410' : '403', g.charge, 'EXTRA CHARGE' + (alk ? ' ALKOHOL' : '')]].forEach(function (x) {
       if (!x[1]) return;
       var b = [{ kode: kas, debit: x[1], kredit: 0, kontak: g.kontak }, { kode: x[0], debit: 0, kredit: x[1], kontak: '' }];
       if (balik) b.forEach(function (y) { var t = y.debit; y.debit = y.kredit; y.kredit = t; });
@@ -1323,7 +1332,7 @@ AKSI.posLaporan = function (d) {
     String(r.Struk).split(',').forEach(function (no) { statusRekap[no] = r.Status; });
   });
   var METODE = ['TUNAI', 'QRIS', 'TRANSFER', 'EDC', 'BON'];
-  var R = { jumlah: 0, subtotal: 0, diskon: 0, netto: 0, service: 0, pajak: 0, total: 0, halal: 0, alkohol: 0, item: 0,
+  var R = { jumlah: 0, subtotal: 0, diskon: 0, netto: 0, service: 0, pajak: 0, charge: 0, total: 0, halal: 0, alkohol: 0, item: 0,
     uangDiterima: 0, kembalian: 0, void: 0, totalVoid: 0, belumTutup: 0, menunggu: 0, dijurnal: 0 };
   var metode = {}, perKasir = {}, perHari = {}, perJam = {}, menu = {}, daftar = [];
   METODE.forEach(function (m) { metode[m] = { metode: m, jumlah: 0, total: 0 }; });
@@ -1340,6 +1349,7 @@ AKSI.posLaporan = function (d) {
     R.halal += Number(t.NetHalal) || 0; R.alkohol += Number(t.NetAlkohol) || 0;
     R.service += (Number(t.ServHalal) || 0) + (Number(t.ServAlkohol) || 0);
     R.pajak += (Number(t.PajakHalal) || 0) + (Number(t.PajakAlkohol) || 0);
+    R.charge += (Number(t.ChargeHalal) || 0) + (Number(t.ChargeAlkohol) || 0);
     R.total += total;
     var m = metode[t.Metode] || (metode[t.Metode] = { metode: t.Metode, jumlah: 0, total: 0 });
     m.jumlah++; m.total += total;

@@ -39,14 +39,13 @@ cek('Campuran + diskon: charge 2,5% dari 155.925', s2.charge === 3898 && s2.tota
 const R = ok(KSR, 'posLaporan', { mode: 'harian' }).ringkas;
 cek('Laporan: charge terpisah dan total cocok', R.charge === 10251 && R.total === R.netto + R.service + R.pajak + R.charge, R);
 
-const tk = ok(KSR, 'posTutupKasir', {});
-const rk = ok(ADM, 'posKonfirmasiDaftar').menunggu.find(r => r.id === tk.rekap);
-const ch = rk.sistem.filter(p => /^EXTRA CHARGE/.test(p.keterangan));
-cek('Rekap: charge ke 403, bagian alkohol ke 410, dari kas/bank sesuai cara bayar', ch.length === 3
-  && ch.every(p => p.akunKredit === (p.kelompok === 'ALKOHOL' ? '410' : '403') && p.akunDebit === (/ TUNAI/.test(p.keterangan) ? '112' : '113'))
-  && ch.reduce((s, p) => s + p.nominal, 0) === 10251, ch);
-cek('Jumlah rekap = total struk', rk.sistem.reduce((s, p) => s + p.nominal, 0) === R.total);
-ok(ADM, 'posKonfirmasi', { id: rk.id, jurnal: rk.sistem });
+const jr = ok(ADM, 'jurnalDaftar', {}).jurnal.filter(j => j.sumber === 'POS' && j.ref !== s0.no);
+const ch = jr.filter(j => /^EXTRA CHARGE/.test(j.keterangan));
+const akun = (j, sisi) => j.baris.find(b => b[sisi] > 0).kode;
+cek('Jurnal: charge ke 403, bagian alkohol ke 410, dari kas/bank sesuai cara bayar', ch.length === 4
+  && ch.every(j => akun(j, 'kredit') === (j.kelompok === 'ALKOHOL' ? '410' : '403') && akun(j, 'debit') === (/ TUNAI/.test(j.keterangan) ? '112' : '113'))
+  && ch.reduce((s, j) => s + j.total, 0) === 10251, ch.map(j => [j.keterangan, j.total]));
+cek('Jumlah jurnal = total struk', jr.reduce((s, j) => s + j.total, 0) === R.total);
 const v = ok(ADM, 'posVoid', { no: s1.no, alasan: 'salah' });
 cek('Void setelah dijurnal ikut membalik charge', v.jurnalKoreksi.length === 4, v);
 

@@ -13,7 +13,7 @@ Setiap perubahan di `src/` otomatis berlaku di kedua versi.
 | LockService | kunci Postgres (`pg_advisory_xact_lock`), satu transaksi per permintaan |
 | CacheService (sesi login) | tabel `sesi` (berlaku 6 jam) |
 | PropertiesService | tabel `properti` |
-| Trigger tutup kasir tengah malam | Vercel Cron `/api/cron` (± 00:15 WITA) |
+| Pengecekan struk yang belum dijurnal, tengah malam | Vercel Cron `/api/cron` (± 00:15 WITA) |
 | Sinkron dari sheet admin DC RESTO 2026 | sheet admin **mengirim** ke `/api/sinkron` (`tools/MenuSheetAdminVercel.gs`) |
 
 `lib/runtime.js` menjalankan `Code.gs` dengan "Google Sheet tiruan" di memori: isi tabel dimuat, kode dijalankan,

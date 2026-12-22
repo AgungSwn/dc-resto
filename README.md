@@ -18,8 +18,8 @@ Di HP, buka alamat GitHub di atas lalu pilih **Tambahkan ke layar utama**: aplik
 
 | Tab | Isi |
 |---|---|
-| **POS** | Grid menu, keranjang, diskon, bayar Tunai/EDC/QRIS/Transfer/Bon, struk (thermal 58 mm, WhatsApp, PDF), void, Tutup Kasir harian. Aktif setelah daftar menu diisi. |
-| **Jurnal Umum** | Daftar jurnal (satu baris per transaksi: Tanggal · OPR · Keterangan · Debit · Kredit · Jumlah; cari keterangan/nominal, urutan, halaman), **Konfirmasi Omset** POS, **Input jurnal** (1 akun debit + 1 akun kredit + jumlah, seperti NPDC), Penjualan Harian (sementara sebelum POS aktif), jurnal manual, Pembelian Alkohol, Stok Opname. |
+| **POS** | Grid menu, keranjang, diskon, bayar Tunai/EDC/QRIS/Transfer/Bon, struk (thermal 58 mm, WhatsApp, PDF), void, laporan kasir. Setiap transaksi langsung masuk Jurnal Umum. Aktif setelah daftar menu diisi. |
+| **Jurnal Umum** | Daftar jurnal (satu baris per transaksi: Tanggal · OPR · Keterangan · Debit · Kredit · Jumlah; cari keterangan/nominal, urutan, halaman), transaksi POS masuk otomatis dan bisa diedit, **Input jurnal** (1 akun debit + 1 akun kredit + jumlah, seperti NPDC), Penjualan Harian (sementara sebelum POS aktif), jurnal manual, Pembelian Alkohol, Stok Opname. |
 | **Buku Besar** | Mutasi per akun dengan saldo berjalan, plus **Buku Pembantu**: piutang pelanggan, piutang karyawan, hutang supplier, saham per pemegang saham. |
 | **Laba Rugi** | Bagian 1 usaha halal (Pendapatan, HPP dari stok opname, Beban, Zakat Mal, Laba Bersih). Bagian 2 Perhitungan Hasil Alkohol, terpisah. |
 | **Neraca** | Aktiva vs passiva dengan penanda seimbang; Dana Hasil Alkohol (305) ditampilkan terpisah. |
@@ -41,11 +41,11 @@ Fungsi `sinkronGS` menyalinnya ke Jurnal Umum aplikasi sebagai pasangan debit–
 
 - **Satu transaksi = satu akun debit + satu akun kredit** (model NPDC). Jurnal halal (JU) atau alkohol (AL) ditentukan otomatis dari akun yang dipilih. Omset POS juga dicatat per pasangan: omset, service, dan PB1 terpisah.
 
-- **Omset POS dikonfirmasi dulu sebelum masuk Jurnal Umum**: Tutup Kasir (atau otomatis tengah malam) hanya membuat *rekap* berstatus **Menunggu konfirmasi**, dipisah tunai (112) / non-tunai (113) / bon (130). Operator, SPV, atau Admin membuka **Jurnal Umum › Konfirmasi Omset**, menyesuaikan bila perlu, lalu menekan **Konfirmasi**; baru saat itu jurnal JU/AL tertulis.
-  - *Selisih uang fisik*: isi uang yang benar-benar ada di laci → kekurangan otomatis ke 691 Beban Lainnya, kelebihan ke 403 Pendapatan Lainnya (jurnal alkohol: ke 410).
-  - *Potongan EDC/QRIS*: isi dana yang masuk bank → potongan otomatis ke 690 Beban Administrasi (jurnal alkohol: 410).
-  - *Edit bebas*: akun, kontak, nominal, dan baris jurnal bisa diubah; jurnal harus seimbang.
-  - Void struk yang rekapnya masih menunggu cukup mengeluarkan struk dari rekap; setelah dikonfirmasi, void membuat jurnal koreksi. SPV/Admin bisa **membatalkan rekap** agar struk bisa ditutup kasir ulang.
+- **Setiap transaksi POS langsung masuk Jurnal Umum** saat struk disimpan, tanpa tutup kasir atau konfirmasi: tunai ke 112, non-tunai ke 113, bon ke 130. Ref jurnal = nomor struk.
+  - *Bisa diedit kapan saja* oleh Operator, SPV, atau Admin lewat **Jurnal Umum › Daftar jurnal › Edit** (tanggal, keterangan, akun, jumlah). Struk dan laporan kasir tidak ikut berubah; setiap edit tercatat di log.
+  - *Void / hapus struk* membuat jurnal koreksi sebesar jurnal struk itu yang terakhir (termasuk bila sudah diedit). Jurnal POS tidak bisa dihapus langsung.
+  - *Selisih kas atau potongan EDC/QRIS*: edit jurnalnya, atau tambahkan lewat **Input jurnal** (mis. 691 → 112, 690 → 113).
+  - Bila jurnal gagal dibuat (mis. akun kas dinonaktifkan), penjualan tetap tersimpan dan struk ditandai **Belum dijurnal**; dicoba lagi tengah malam atau lewat **Masukkan sekarang** di Daftar jurnal.
 - **Alkohol dipisah** (pertimbangan halal–haram): jurnal halal `JU-xxxxx`, jurnal alkohol `AL-xxxxx`; akun alkohol tidak bisa dipakai di jurnal halal. Hasil alkohol terkumpul di akun **305 Dana Hasil Alkohol**, tidak masuk Laba Bersih maupun dasar zakat. Kas tetap satu, tiap mutasi bertanda kelompok.
 - **Tab JURNAL satu baris per transaksi** (seperti NPDC): ID, Tanggal, OPR, Keterangan, Akun Debit, Akun Kredit, Jumlah, dst. Jurnal dengan banyak akun disimpan sebagai beberapa baris pasangan dengan ID yang sama. Sheet format lama diubah otomatis saat aplikasi pertama dibuka (cadangan disimpan di tab `JURNAL_LAMA_<tanggal>`), atau jalankan `migrasiJurnalSatuBaris` dari editor.
 - **5 peran**: Kasir, Operator, Spv, Admin, Pemilik. Login dengan PIN; hak akses dicek di server.
@@ -64,7 +64,7 @@ src/            kode Apps Script (yang dipasang ke Google)
   Js.html         logika tampilan
   appsscript.json manifest (zona waktu WITA, aplikasi web)
 test/           pengujian
-  test.js         uji logika akuntansi (neraca seimbang, HPP, pemisahan alkohol, rekap POS)
+  test.js         uji logika akuntansi (neraca seimbang, HPP, pemisahan alkohol, jurnal POS)
   gasmock.js      simulasi lingkungan Google Apps Script
   e2e.js          uji ujung-ke-ujung di browser (Playwright)
 docs/           panduan pasang dan cuplikan layar

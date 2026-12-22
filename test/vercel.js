@@ -91,10 +91,9 @@ const sumberGS = [
   await api('Void struk', 'ADM', 'posVoid', { no: 'POS-000002', alasan: 'salah input' });
   await api('Daftar POS', 'KSR', 'posDaftar');
   await api('Struk', 'KSR', 'posStruk', { no: 'POS-000001' });
-  await api('Tutup kasir', 'KSR', 'posTutupKasir');
-  const [kd] = await api('Daftar konfirmasi', 'ADM', 'posKonfirmasiDaftar');
-  const rk = kd.data.menunggu[0];
-  await api('Konfirmasi omset', 'ADM', 'posKonfirmasi', { id: rk.id, jurnal: rk.sistem, catatan: 'cocok' });
+  const [jp] = await api('Jurnal POS', 'ADM', 'jurnalDaftar', { cari: 'POS-000001' });
+  await api('Edit jurnal POS', 'ADM', 'jurnalSimpan', { id: jp.data.jurnal[0].id, tanggal: jp.data.jurnal[0].tanggal, keterangan: 'omset diubah', akunDebit: '113', akunKredit: '410', nominal: 1234 });
+  await api('Jurnalkan yang tertinggal', 'ADM', 'posJurnalkan');
   await api('Void setelah dijurnal', 'ADM', 'posVoid', { no: 'POS-000001', alasan: 'komplain' });
   const [jm] = await api('Jurnal manual', 'ADM', 'jurnalSimpan', { tanggal: '2026-05-02', keterangan: 'belanja pasar', akunDebit: '141', akunKredit: '112', nominal: 300000 });
   await api('Jurnal alkohol', 'ADM', 'jurnalSimpan', { tanggal: '2026-05-03', keterangan: 'beli bir', akunDebit: '151', akunKredit: '113', nominal: 900000 });

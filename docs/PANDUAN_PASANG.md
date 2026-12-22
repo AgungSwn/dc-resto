@@ -21,9 +21,8 @@ Datanya tersimpan di satu Google Sheet milik resto.
    (Peringatan ini normal untuk skrip buatan sendiri.)
 3. Setelah selesai, spreadsheet berisi sheet: AKUN (sudah terisi 57 akun: 53 dari Excel + 152, 220, 221, 305), MENU, POS_TRANSAKSI,
    POS_DETAIL, JURNAL, KONTAK, STOK_OPNAME, SALDO_AWAL, PENGGUNA, PENGATURAN, LOG.
-4. Pilih fungsi **pasangTriggerTutupKasir**, klik **Jalankan**. Ini membuat rekap kasir otomatis
-   setiap tengah malam (WITA) bila kasir lupa menekan Tutup Kasir. Rekap ini tetap **menunggu konfirmasi**
-   di Jurnal Umum › Konfirmasi Omset sebelum masuk jurnal.
+4. Pilih fungsi **pasangTriggerTutupKasir**, klik **Jalankan**. Setiap tengah malam (WITA) aplikasi
+   memeriksa struk POS yang belum masuk jurnal dan menjurnalnya.
 
 ## 3. Terbitkan sebagai aplikasi web
 
@@ -61,18 +60,17 @@ Untuk mengaktifkan login: di `Code.gs` ubah `var TANPA_LOGIN = true;` menjadi `f
 
 | Fitur | Kasir | Operator | Spv | Admin | Pemilik |
 |---|---|---|---|---|---|
-| POS: jual, struk, Tutup Kasir | Ya | — | Ya | Ya | Lihat riwayat |
+| POS: jual, struk | Ya | — | Ya | Ya | Lihat riwayat |
 | Void struk | — | — | Ya | Ya | — |
-| Konfirmasi omset POS (dengan penyesuaian) | — | Ya | Ya | Ya | Lihat |
-| Batalkan rekap yang belum dikonfirmasi | — | — | Ya | Ya | — |
+| Edit jurnal dari POS (kapan saja) | — | Ya | Ya | Ya | Lihat |
 | Penjualan Harian, jurnal manual, pembelian alkohol, stok opname | — | Ya | Ya | Ya | Lihat |
-| Edit/hapus jurnal | — | Milik sendiri, hari yang sama | Ya | Ya | — |
+| Edit/hapus jurnal lainnya | — | Milik sendiri, hari yang sama | Ya | Ya | — |
 | Buku Besar & Buku Pembantu | — | Ya | Ya | Ya | Ya |
 | Laba Rugi & Neraca | — | — | Ya | Ya | Ya |
 | Pengaturan (akun, menu, kontak, saldo awal, pajak) | — | — | — | Ya | Lihat profil |
 | Kelola pengguna, log aktivitas | — | — | — | Ya | Ya |
 
-Omset POS baru masuk Jurnal Umum setelah **dikonfirmasi** di Jurnal Umum › Konfirmasi Omset. Setelah dikonfirmasi, jurnal dari POS tidak bisa diedit atau dihapus; koreksinya lewat **Void** (otomatis membuat jurnal kebalikan).
+Setiap transaksi POS langsung masuk Jurnal Umum dan bisa diedit kapan saja. Menghapusnya lewat **Void** atau hapus struk (otomatis membuat jurnal kebalikan).
 
 ## 6. Aturan pemisahan alkohol
 
@@ -102,4 +100,4 @@ Lakukan stok opname tiap akhir bulan agar HPP tepat.
 
 Akun 220 Hutang Pajak Restoran dan 221 Hutang Service sudah tersedia. Tarif awal 0% (belum aktif).
 Untuk mengaktifkan: **Pengaturan → Profil resto → Tarif PB1 / Tarif service**. POS lalu menghitungnya
-per struk dan rekap memisahkannya dari omset.
+per struk dan jurnal memisahkannya dari omset.

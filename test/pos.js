@@ -48,10 +48,9 @@ cek('Riwayat memuat nomor HP', ok(KSR, 'posDaftar', {}).daftar.some(t => t.no ==
 ok(ADM, 'posVoid', { no: h2.no, alasan: 'uji' });
 cek('Struk VOID tidak dihitung di database pelanggan', ok(KSR, 'pelangganDaftar', {}).find(p => p.hp === '6281234567890').kunjungan === 1);
 
-const tk = ok(KSR, 'posTutupKasir', {});
-const rk = ok(ADM, 'posKonfirmasiDaftar', {}).menunggu.filter(r => r.id === tk.rekap)[0];
-const kas = rk.sistem.find(p => p.akunDebit === '112'), bank = rk.sistem.find(p => p.akunDebit === '113');
-cek('Tunai masuk Kas (112), QRIS + Transfer masuk Bank (113)', kas && kas.nominal === 90000 && bank && bank.nominal === 180000, rk.sistem);
+const jr = ok(ADM, 'jurnalDaftar', {}).jurnal.filter(j => j.sumber === 'POS' && j.ref !== h2.no);
+const masuk = (k) => jr.reduce((s, j) => s + j.baris.filter(b => b.kode === k).reduce((t, b) => t + b.debit, 0), 0);
+cek('Tunai masuk Kas (112), QRIS + Transfer masuk Bank (113)', masuk('112') === 90000 && masuk('113') === 180000, [masuk('112'), masuk('113')]);
 
 console.log(gagal ? '\n' + gagal + ' UJI POS GAGAL' : '\nSEMUA UJI POS LULUS');
 process.exit(gagal ? 1 : 0);

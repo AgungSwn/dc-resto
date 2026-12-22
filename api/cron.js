@@ -1,4 +1,4 @@
-// Dijalankan Vercel Cron tiap hari ±00:15 WITA: draf rekap Tutup Kasir untuk hari-hari sebelumnya (tetap perlu konfirmasi).
+// Dijalankan Vercel Cron tiap hari ±00:15 WITA: struk POS yang belum masuk jurnal (mis. akun kas sempat nonaktif) dijurnal.
 const db = require('../lib/db');
 
 module.exports = async (req, res) => {

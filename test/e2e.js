@@ -151,7 +151,7 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.click('#nav button[data-tab="pos"]'); await idle(p);
   await p.click('.mi:has-text("Nasi Goreng")'); await p.click('.mi:has-text("Kopi Bali")'); await p.click('.mi:has-text("Kopi Bali")'); await p.click('.mi:has-text("Bintang")');
   await p.fill('#posMeja', '3'); await p.fill('#posNama', 'Budi');
-  ok('Total keranjang 155.000', (await p.textContent('#cartTot')).includes('155.000'));
+  ok('Total keranjang 155.000', (await p.textContent('#cartGrand')).includes('155.000'));
   ok('Foto tampil di kartu menu POS', (await p.$$('.mi img.ph')).length === 2);
   await p.screenshot({ path: OUT + '/04_pos_laptop.png' });
   await p.click('#btnBayar'); await p.fill('#payUang', '200000'); await p.dispatchEvent('#payUang', 'input');
@@ -195,7 +195,7 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.click('#modalBody button:has-text("Simpan & Struk")'); await idle(p); await p.click('#modalBody button:has-text("Selesai")');
   await p.click('button:has-text("Riwayat transaksi")'); await idle(p);
   await p.click('#modalBody tr:has-text("POS-000003") button:has-text("Void")'); await p.fill('#voidAlasan', 'salah input'); await p.click('#modalBody button:has-text("Void struk")'); await idle(p);
-  ok('Void sebelum rekap', (await toast(p)).includes('di-void'));
+  ok('Void struk', (await toast(p)).includes('di-void'));
   // Laporan kasir harian & bulanan
   await p.click('button:has-text("Laporan kasir")'); await idle(p);
   const lkH = await p.textContent('#lkHasil');
@@ -212,31 +212,13 @@ fs.mkdirSync(OUT, { recursive: true });
   ok('Laporan kasir bulanan tampil', (await p.textContent('#lkHasil')).includes('Per hari'));
   await p.screenshot({ path: OUT + '/16_laporan_kasir_bulanan.png', fullPage: true });
   await p.click('button:has-text("Kembali ke kasir")'); await idle(p);
-  await p.click('button:has-text("Tutup Kasir")'); await confirmModal(p, 'Tutup Kasir');
-  const t2 = await toast(p);
-  ok('Tutup kasir: 2 struk direkap (void tidak ikut), menunggu konfirmasi', t2.includes('2 struk') && t2.includes('menunggu konfirmasi'), t2);
-  ok('POS menampilkan pemberitahuan rekap menunggu', (await p.textContent('#view')).includes('menunggu konfirmasi'));
 
-  // Laba rugi sebelum konfirmasi: omset POS belum masuk (850+420+250 harian saja)
-  await p.click('#nav button[data-tab="lr"]'); await idle(p);
-  ok('Sebelum konfirmasi: pendapatan halal 1.520.000', (await p.textContent('#lrHasil')).includes('1.520.000'));
-
-  // Konfirmasi omset dengan penyesuaian uang fisik
+  // Transaksi POS sudah ada di jurnal tanpa konfirmasi, dan bisa diedit
   await p.click('#nav button[data-tab="jurnal"]'); await idle(p);
-  await p.click('.subtabs button:has-text("Konfirmasi Omset")'); await idle(p);
-  ok('Rekap RK tampil di Konfirmasi Omset', (await p.textContent('#jKonf')).includes('RK-'));
-  const fisik = await p.$$('#jKonf input[id^="koH0_"]');
-  ok('Kolom uang fisik tersedia (tunai halal & alkohol)', fisik.length === 2, String(fisik.length));
-  ok('Konfirmasi berupa pasangan debit-kredit', (await p.$$('#jKonf select[id^="koD0_"]')).length >= 3);
-  await p.fill('#koH0_HALAL_112', '80000'); await p.dispatchEvent('#koH0_HALAL_112', 'input');
-  await p.click('#koH0_HALAL_112 + button'); await p.waitForTimeout(200);
-  ok('Penyesuaian kas kurang 5.000 → baris 691 → 112', (await toast(p)).includes('691'));
-  await p.screenshot({ path: OUT + '/14_konfirmasi_omset.png', fullPage: true });
-  await p.fill('#koCat0', 'kas kurang 5.000');
-  await p.click('#jKonf button:has-text("Konfirmasi")'); await confirmModal(p, 'Konfirmasi');
-  const t3 = await toast(p);
-  ok('Konfirmasi → jurnal dengan penyesuaian', /dikonfirmasi → \d+ jurnal/.test(t3) && t3.includes('penyesuaian'), t3);
-  ok('Riwayat rekap: dikonfirmasi', (await p.textContent('#jKonf')).includes('Dikonfirmasi'));
+  await p.click('.subtabs button:has-text("Daftar jurnal")'); await idle(p);
+  ok('Tab Konfirmasi Omset sudah tidak ada', !(await p.textContent('#view')).includes('Konfirmasi Omset'));
+  const jPos = p.locator('#jHasil tr:has-text("OMSET TUNAI POS-000001")');
+  ok('Struk POS langsung masuk jurnal dan bisa diedit', await jPos.locator('button:has-text("Edit")').count() === 1);
 
   // Laba rugi
   await p.click('#nav button[data-tab="lr"]'); await idle(p);

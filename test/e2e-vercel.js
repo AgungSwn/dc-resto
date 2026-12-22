@@ -97,12 +97,23 @@ const OUT = path.join(__dirname, 'shots'); fs.mkdirSync(OUT, { recursive: true }
   const r = await db.jalankan('api', [{ token: t, action: 'bootstrap', data: {} }]);
   ok('Menu terhapus di database', !r.data.menu.some((m) => m.nama === 'Mie Goreng'));
 
-  // Tutup kasir & konfirmasi, jurnal, laporan
+  // Transaksi POS langsung masuk jurnal, bisa diedit
+  const dj = async () => (await db.jalankan('api', [{ token: t, action: 'jurnalDaftar', data: {} }])).data.jurnal.filter((j) => j.sumber === 'POS');
+  const jp = (await dj())[0];
+  ok('Transaksi POS langsung ada di jurnal', !!jp);
   await p.evaluate(() => App.go('pos')); await idle();
-  await p.click('button:has-text("Tutup Kasir")'); await p.waitForTimeout(300);
-  if (await p.isVisible('#modalBody .btn-primary')) { await p.click('#modalBody .btn-primary'); await idle(); }
-  const daftar = await db.jalankan('api', [{ token: t, action: 'posKonfirmasiDaftar', data: {} }]);
-  ok('Tutup kasir membuat rekap menunggu konfirmasi', daftar.data.menunggu.length === 1);
+  ok('Tombol Tutup Kasir sudah tidak ada', !(await p.isVisible('button:has-text("Tutup Kasir")')));
+  await p.evaluate(() => App.go('jurnal')); await idle();
+  ok('Tab Konfirmasi Omset sudah tidak ada', !(await p.textContent('#view')).includes('Konfirmasi Omset'));
+  await p.screenshot({ path: OUT + '/v09_daftar_jurnal.png' });
+  await p.click('tr:has-text("' + jp.id + '") button:has-text("Edit")'); await idle();
+  ok('Form edit menyebut struk POS', (await p.textContent('#jManual')).includes('dari struk ' + jp.ref));
+  await p.fill('#mfN', '12345'); await p.dispatchEvent('#mfN', 'input');
+  await p.screenshot({ path: OUT + '/v10_edit_jurnal_pos.png' });
+  await p.click('#jManual button:has-text("Simpan perubahan")'); await idle();
+  const je = (await dj()).find((j) => j.id === jp.id);
+  ok('Jurnal POS berubah, nomor struk tetap', je.total === 12345 && je.ref === jp.ref);
+  await p.evaluate(() => { S.sub.jurnal = 'daftar'; });
   for (const tab of ['jurnal', 'lr', 'neraca']) {
     const ada = await p.evaluate((x) => !!VIEWS[x], tab);
     if (!ada) continue;

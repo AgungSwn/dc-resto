@@ -44,7 +44,7 @@ cek('Per cara bayar', met.TUNAI === 110000 && met.QRIS === 44000 && met.TRANSFER
 cek('Per kasir', h.perKasir.length === 2 && h.perKasir.find(k => k.kasir === 'ADM').total === 99000, h.perKasir);
 cek('Menu terjual (void tidak ikut)', h.menu[0].nama === 'Nasi Goreng' && h.menu[0].qty === 4 && h.menu.find(m => m.nama === 'Bintang').qty === 1 && R.item === 5, h.menu);
 cek('Daftar struk memuat void', h.struk.length === 5 && h.struk.some(t => t.status === 'VOID'));
-cek('Belum tutup kasir', R.belumTutup === 4);
+cek('Semua struk sudah dijurnal', R.dijurnal === 4 && R.belumJurnal === 0);
 
 const hk = ok(KSR, 'posLaporan', { mode: 'harian', tanggal: hari, kasir: 'ADM' });
 cek('Filter kasir', hk.ringkas.jumlah === 2 && hk.ringkas.total === 99000, hk.ringkas);

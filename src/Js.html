@@ -428,7 +428,7 @@ var POS = {
   renderCart: function () {
     var h = POS.hitung();
     $('cartItems').innerHTML = S.cart.length ? S.cart.map(function (c) {
-      return '<div class="ci"><div class="nm"><div>' + esc(c.nama) + '</div><span class="small muted">' + rp(c.harga) + (c.kelompok === 'ALKOHOL' ? ' · alkohol' : '') + '</span></div>' +
+      return '<div class="ci"><div class="nm"><div>' + esc(c.nama).replace(/\//g, '/<wbr>') + '</div><span class="small muted">' + rp(c.harga) + (c.kelompok === 'ALKOHOL' ? ' · alkohol' : '') + '</span></div>' +
         '<div class="qty"><button aria-label="Kurangi" onclick="POS.qty(\'' + esc(c.id) + '\',-1)">−</button><span>' + c.qty + '</span><button aria-label="Tambah" onclick="POS.qty(\'' + esc(c.id) + '\',1)">+</button></div>' +
         '<div class="num" style="min-width:76px">' + nf(c.qty * c.harga) + '</div></div>';
     }).join('') : '<div class="empty small">Keranjang kosong. Ketuk menu untuk menambah.</div>';
@@ -908,7 +908,7 @@ var LK = {
 VIEWS.pos = function () {
   if (S.sub.pos === 'laporan' && can('posLaporan')) return LK.view();
   var menu = POS.menuAktif();
-  var alat = '<div class="row noprint" style="margin-bottom:12px"><div class="field" style="flex:0 1 180px"><label>Tanggal</label><input type="date" id="posTgl" value="' + today() + '"></div>' +
+  var alat = '<div class="row noprint pos-alat"><div class="field"><label for="posTgl">Tanggal</label><input type="date" id="posTgl" value="' + today() + '"></div>' +
     '<button class="btn" onclick="POS.riwayat()">Riwayat transaksi</button>' +
     (can('pelangganDaftar') ? '<button class="btn" onclick="POS.pelanggan()">Pelanggan</button>' : '') +
     (can('posLaporan') ? '<button class="btn" onclick="LK.buka()">' + IC.lr + ' Laporan kasir</button>' : '') +
@@ -921,21 +921,20 @@ VIEWS.pos = function () {
     return;
   }
   var kat = S.katList = ['Semua'].concat(menu.map(function (m) { return m.kategori; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; }));
-  $('view').innerHTML = alat +
-    '<div class="pos"><div class="pos-menu"><div class="pos-tools"><input id="posCari" placeholder="Cari menu…" value="' + esc(S.posCari) + '" oninput="S.posCari=this.value;POS.renderMenu()"></div>' +
+  $('view').innerHTML =
+    '<div class="pos"><div class="pos-menu">' + alat + '<div class="pos-tools"><input id="posCari" placeholder="Cari menu…" value="' + esc(S.posCari) + '" oninput="S.posCari=this.value;POS.renderMenu()"></div>' +
     '<div class="chips">' + kat.map(function (k, i) { return '<button class="' + (S.posKat === k ? 'on' : '') + '" onclick="S.posKat=S.katList[' + i + '];VIEWS.pos()">' + esc(k) + '</button>'; }).join('') + '</div>' +
     '<div class="menu-grid" id="menuGrid"></div></div>' +
-    '<div class="cart" id="cart"><div class="card-head" style="margin:0"><h3>Pesanan</h3><button class="icon-btn pos-close" aria-label="Tutup keranjang" onclick="$(\'cart\').classList.remove(\'open\')">✕</button></div>' +
+    '<div class="cart" id="cart"><div class="card-head" style="margin:0"><h3>Pesanan</h3><span id="posHPInfo" class="small muted"></span><button class="icon-btn pos-close" aria-label="Tutup keranjang" onclick="$(\'cart\').classList.remove(\'open\')">✕</button></div>' +
     '<div class="grid-meja"><div class="field"><label for="posMeja">No. meja</label><input id="posMeja" maxlength="20" placeholder="mis. 5" value="' + esc(S.pos.meja) + '" oninput="S.pos.meja=this.value"></div>' +
-    '<div class="field"><label for="posNama">Nama pelanggan</label><input id="posNama" maxlength="60" placeholder="opsional" value="' + esc(S.pos.nama) + '" oninput="S.pos.nama=this.value"></div></div>' +
-    '<div class="field"><label for="posHP">No. HP / WhatsApp <span id="posHPInfo" class="muted" style="font-weight:400"></span></label><input id="posHP" type="tel" inputmode="tel" maxlength="20" placeholder="opsional, untuk kirim struk via WA" autocomplete="off" list="plgList" value="' + esc(S.pos.hp) + '" oninput="POS.isiHP(this)">' +
-    '<datalist id="plgList">' + (S.boot.pelanggan || []).map(function (x) { return '<option value="' + esc(hpTampil(x.hp)) + '">' + esc(x.nama) + '</option>'; }).join('') + '</datalist></div>' +
+    '<div class="field"><label for="posNama">Nama pelanggan</label><input id="posNama" maxlength="60" placeholder="opsional" value="' + esc(S.pos.nama) + '" oninput="S.pos.nama=this.value"></div>' +
+    '<div class="field f-hp"><label for="posHP">No. HP / WA</label><input id="posHP" type="tel" inputmode="tel" maxlength="20" placeholder="untuk struk WA" autocomplete="off" list="plgList" value="' + esc(S.pos.hp) + '" oninput="POS.isiHP(this)">' +
+    '<datalist id="plgList">' + (S.boot.pelanggan || []).map(function (x) { return '<option value="' + esc(hpTampil(x.hp)) + '">' + esc(x.nama) + '</option>'; }).join('') + '</datalist></div></div>' +
     '<div class="cart-items" id="cartItems"></div>' +
-    '<div class="field"><label>Diskon (Rp)</label>' + moneyInput('posDiskon', S.pos.diskon) + '</div>' +
-    '<div class="cart-tot"><div id="cartTot"></div>' +
+    '<div class="cart-tot"><div class="tot-line charge"><label for="posDiskon">Diskon (Rp)</label>' + moneyInput('posDiskon', S.pos.diskon) + '</div><div id="cartTot"></div>' +
     '<div class="tot-line charge"><label for="posCharge">Extra Charge</label><span class="persen"><input id="posCharge" inputmode="decimal" maxlength="5" placeholder="0" autocomplete="off" value="' + esc(S.pos.charge || '') + '" oninput="S.pos.charge=this.value;POS.renderCart()">%</span><span id="posChargeRp">0</span></div>' +
     '<div id="cartGrand"></div></div>' +
-    '<div class="row"><button class="btn" style="flex:1" onclick="S.cart=[];S.pos.charge=$(\'posCharge\').value=\'\';POS.renderCart()">Kosongkan</button><button class="btn btn-primary" style="flex:2" id="btnBayar" onclick="POS.bayar()">Bayar</button></div></div></div>' +
+    '<div class="row cart-aksi"><button class="btn" style="flex:1" onclick="S.cart=[];S.pos.charge=$(\'posCharge\').value=\'\';POS.renderCart()">Kosongkan</button><button class="btn btn-primary" style="flex:2" id="btnBayar" onclick="POS.bayar()">Bayar</button></div></div></div>' +
     '<button class="pos-bar" id="posBar" onclick="$(\'cart\').classList.add(\'open\')"></button>';
   $('posDiskon').dataset.cb = 'POS.setDiskon';
   POS.renderMenu(); POS.renderCart();

@@ -69,6 +69,23 @@ const OUT = path.join(__dirname, 'shots'); fs.mkdirSync(OUT, { recursive: true }
   await p.setViewportSize({ width: 1366, height: 820 });
   await p.evaluate(() => { document.getElementById('toast').style.visibility = ''; });
 
+  // Panel Pesanan memuat minimal 5 baris di layar laptop 1366x768 (area halaman ±607px), semua baris biaya tampil
+  for (const [id, h] of [['TARIF_PB1', '10'], ['TARIF_SERVICE', '5']]) await db.jalankan('api', [{ token: t, action: 'pengaturanSimpan', data: { [id]: h } }]);
+  for (const nama of ['Nasi Goreng Hongkong', 'Kopi Latte', 'Aqua Mineral Water']) await db.jalankan('api', [{ token: t, action: 'menuSimpan', data: { nama, harga: 25000 } }]);
+  await p.setViewportSize({ width: 1366, height: 607 });
+  await p.reload(); await p.waitForSelector('#app:not([hidden])', { timeout: 15000 }); await idle();
+  await p.evaluate(() => { App.go('pos'); S.boot.menu.forEach((m) => POS.tambah(m.id)); }); await idle();
+  await p.fill('#posDiskon', '5000'); await p.fill('#posCharge', '3');
+  const muat = await p.evaluate(() => {
+    const k = document.getElementById('cartItems').getBoundingClientRect(), b = document.getElementById('btnBayar').getBoundingClientRect();
+    const utuh = [...document.querySelectorAll('#cartItems .ci')].filter((x) => { const r = x.getBoundingClientRect(); return r.top >= k.top - 1 && r.bottom <= k.bottom + 1; }).length;
+    return { utuh, bayar: b.bottom <= innerHeight, cart: document.getElementById('cart').scrollHeight - document.getElementById('cart').clientHeight, baris: document.getElementById('cartTot').children.length };
+  });
+  ok('Pesanan: minimal 5 baris terlihat dan tombol Bayar tampil di laptop', muat.utuh >= 5 && muat.bayar && muat.cart <= 1, JSON.stringify(muat));
+  await p.screenshot({ path: OUT + '/v08_pos_ringkas.png' });
+  await p.evaluate(() => { S.cart = []; S.pos.diskon = 0; S.pos.charge = ''; });
+  await p.setViewportSize({ width: 1366, height: 820 });
+
   // Hapus menu
   await p.evaluate(() => { S.sub.set = 'menu'; App.go('set'); }); await idle();
   await p.click('tr.click:has-text("Mie Goreng")');

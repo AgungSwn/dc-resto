@@ -480,7 +480,7 @@ var POS = {
     $('modalTitle').textContent = 'Pembayaran · ' + rp(h.total); $('payDana').textContent = rp(h.total);
     $('payCharge').hidden = !h.charge;
     $('payCharge').innerHTML = '<div class="tot-line"><span>Total setelah pajak</span><span>' + nf(h.total - h.charge) + '</span></div>' +
-      '<div class="tot-line"><span>Charge kartu ' + nfPersen(h.ck) + '%</span><span>' + nf(h.charge) + '</span></div>' +
+      '<div class="tot-line"><span>Extra Charge ' + nfPersen(h.ck) + '%</span><span>' + nf(h.charge) + '</span></div>' +
       '<div class="tot-line big"><span>Total dibayar</span><span>' + rp(h.total) + '</span></div>';
     POS.kembali();
   },
@@ -517,7 +517,7 @@ var POS = {
     if (st.diskon) tambah('Diskon', '-' + nf(st.diskon));
     if (st.service) tambah('Service', nf(st.service));
     if (st.pajak) tambah('PB1', nf(st.pajak));
-    if (st.charge) tambah('Charge kartu', nf(st.charge));
+    if (st.charge) tambah('Extra Charge', nf(st.charge));
     tambah('TOTAL', nf(st.total), 'b big');
     var met = { TUNAI: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer', EDC: 'EDC / Kartu', BON: 'Bon' }[st.metode] || st.metode;
     if (st.metode === 'BON') tambah('Bon ' + (st.pelanggan || ''), nf(st.total));
@@ -581,7 +581,7 @@ var POS = {
     if (st.diskon) rinci.push(['Diskon', '−' + nf(st.diskon)]);
     if (st.service) rinci.push(['Service', nf(st.service)]);
     if (st.pajak) rinci.push(['PB1', nf(st.pajak)]);
-    if (st.charge) rinci.push(['Charge kartu', nf(st.charge)]);
+    if (st.charge) rinci.push(['Extra Charge', nf(st.charge)]);
     var bayar = st.metode === 'BON' ? [['Bon', (st.pelanggan || '') + (st.pelanggan ? ' · ' : '') + 'Rp ' + nf(st.total)]]
       : [['Dibayar (' + met + ')', 'Rp ' + nf(st.dibayar)]];
     if (st.metode === 'TUNAI') bayar.push(['Kembalian', 'Rp ' + nf(st.kembali)]);
@@ -836,7 +836,7 @@ var LK = {
       baris('Penjualan bersih', R.netto, 'sum') +
       '<tr class="indent"><td class="small muted">Makanan & minuman (halal)</td><td class="num small muted">' + nf(R.halal) + '</td></tr>' +
       '<tr class="indent"><td class="small muted">Alkohol</td><td class="num small muted">' + nf(R.alkohol) + '</td></tr>' +
-      (R.service ? baris('Service', R.service) : '') + (R.pajak ? baris('PB1', R.pajak) : '') + (R.charge ? baris('Charge kartu bank', R.charge) : '') +
+      (R.service ? baris('Service', R.service) : '') + (R.pajak ? baris('PB1', R.pajak) : '') + (R.charge ? baris('Extra Charge', R.charge) : '') +
       baris('Total penjualan', R.total, 'grand') +
       (R.void ? '<tr><td class="muted">Struk void (' + R.void + ', tidak dihitung)</td><td class="num muted">' + nf(R.totalVoid) + '</td></tr>' : '') +
       '</table></div></div>' +
@@ -1485,8 +1485,8 @@ var SET = {
       '<div class="field"><label>Tanggal mulai buku</label><input type="date" id="st_MULAI_BUKU" value="' + esc(p.MULAI_BUKU) + '"' + ro + '></div><div></div>' +
       '<div class="field"><label>Tarif PB1 (%) · 0 = belum aktif</label><input id="st_TARIF_PB1" inputmode="decimal" value="' + esc(p.TARIF_PB1) + '"' + ro + '></div>' +
       '<div class="field"><label>Tarif service (%) · 0 = belum aktif</label><input id="st_TARIF_SERVICE" inputmode="decimal" value="' + esc(p.TARIF_SERVICE) + '"' + ro + '></div>' +
-      '<div class="field"><label>Charge kartu bank (%) · 0 = belum aktif</label><input id="st_TARIF_KARTU" inputmode="decimal" value="' + esc(nfPersen(p.TARIF_KARTU)) + '"' + ro + '></div></div>' +
-      '<p class="small muted">Charge kartu bank otomatis ditambahkan setelah pajak bila cara bayar EDC / Kartu.</p>' +
+      '<div class="field"><label>Extra Charge (%) · 0 = belum aktif</label><input id="st_TARIF_KARTU" inputmode="decimal" value="' + esc(nfPersen(p.TARIF_KARTU)) + '"' + ro + '></div></div>' +
+      '<p class="small muted">Extra Charge otomatis ditambahkan setelah pajak bila cara bayar EDC / Kartu.</p>' +
       '<p class="small muted">Tanggal mulai buku adalah tanggal saldo awal. Jurnal tidak bisa dicatat sebelum tanggal ini.</p>' +
       (ro ? '' : '<div class="row"><button class="btn btn-primary" onclick="SET.simpanProfil()">Simpan</button></div>');
   },

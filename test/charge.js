@@ -44,7 +44,7 @@ cek('Laporan: charge terpisah dan total cocok', R.charge === 6786 && R.total ===
 
 const tk = ok(KSR, 'posTutupKasir', {});
 const rk = ok(ADM, 'posKonfirmasiDaftar').menunggu.find(r => r.id === tk.rekap);
-const ch = rk.sistem.filter(p => /^CHARGE KARTU/.test(p.keterangan));
+const ch = rk.sistem.filter(p => /^EXTRA CHARGE/.test(p.keterangan));
 cek('Rekap: charge ke 403, bagian alkohol ke 410, dari bank 113', ch.length === 2 && ch.every(p => p.akunDebit === '113')
   && ch.find(p => p.kelompok === 'HALAL').akunKredit === '403' && ch.find(p => p.kelompok === 'ALKOHOL').akunKredit === '410'
   && ch.reduce((s, p) => s + p.nominal, 0) === 6786, ch);

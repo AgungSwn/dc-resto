@@ -1180,7 +1180,7 @@ function jurnalRekapStruk_(trx, balik) {
     [[alk ? '410' : (g.cara === 'BON' ? '402' : '401'), g.net, 'OMSET ' + (alk ? 'ALKOHOL ' : '') + akhir],
       ['221', g.serv, 'SERVICE ' + (alk ? 'ALKOHOL ' : '') + akhir],
       ['220', g.pajak, 'PB1 ' + (alk ? 'ALKOHOL ' : '') + akhir],
-      [alk ? '410' : '403', g.charge, 'CHARGE KARTU' + (alk ? ' ALKOHOL' : '')]].forEach(function (x) {
+      [alk ? '410' : '403', g.charge, 'EXTRA CHARGE' + (alk ? ' ALKOHOL' : '')]].forEach(function (x) {
       if (!x[1]) return;
       var b = [{ kode: kas, debit: x[1], kredit: 0, kontak: g.kontak }, { kode: x[0], debit: 0, kredit: x[1], kontak: '' }];
       if (balik) b.forEach(function (y) { var t = y.debit; y.debit = y.kredit; y.kredit = t; });

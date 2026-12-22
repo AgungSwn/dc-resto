@@ -50,7 +50,7 @@ Fungsi `sinkronGS` menyalinnya ke Jurnal Umum aplikasi sebagai pasangan debit–
 - **Tab JURNAL satu baris per transaksi** (seperti NPDC): ID, Tanggal, OPR, Keterangan, Akun Debit, Akun Kredit, Jumlah, dst. Jurnal dengan banyak akun disimpan sebagai beberapa baris pasangan dengan ID yang sama. Sheet format lama diubah otomatis saat aplikasi pertama dibuka (cadangan disimpan di tab `JURNAL_LAMA_<tanggal>`), atau jalankan `migrasiJurnalSatuBaris` dari editor.
 - **5 peran**: Kasir, Operator, Spv, Admin, Pemilik. Login dengan PIN; hak akses dicek di server.
 - **Pajak PB1 & service** sudah disiapkan (akun 220, 221), tarif awal 0%.
-- **Charge kartu bank** (Pengaturan → Profil resto): otomatis ditambahkan setelah pajak untuk cara bayar EDC / Kartu. Dijurnal terpisah ke 403 Pendapatan Lainnya (bagian alkohol ke 410).
+- **Extra Charge** (kartu bank) (Pengaturan → Profil resto): otomatis ditambahkan setelah pajak untuk cara bayar EDC / Kartu. Dijurnal terpisah ke 403 Pendapatan Lainnya (bagian alkohol ke 410).
 - Bagan akun awal: 53 akun dari Excel `DC_RESTO_AGU_2026` + 152 Persediaan Alkohol, 220, 221, 305.
 - Tampilan: hijau lumut & silver, font Poppins, logo Emblem Pantai.
 

@@ -56,7 +56,7 @@ const OUT = path.join(__dirname, 'shots'); fs.mkdirSync(OUT, { recursive: true }
   ok('Ganti ke QRIS: charge hilang', (await p.textContent('#modalTitle')).includes('66.000') && !(await p.isVisible('#payCharge')));
   await p.click('#payGrid button[data-m="EDC"]');
   await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle();
-  ok('Struk memuat charge kartu setelah PB1', /PB1\s*6\.000\s*Charge kartu\s*1\.650\s*TOTAL\s*67\.650/.test(await p.textContent('#modalBody')));
+  ok('Struk memuat charge kartu setelah PB1', /PB1\s*6\.000\s*Extra Charge\s*1\.650\s*TOTAL\s*67\.650/.test(await p.textContent('#modalBody')));
   await p.screenshot({ path: OUT + '/v07_charge_struk.png' });
   await p.click('#modalBody button:has-text("Selesai")');
   await p.evaluate(() => { document.getElementById('toast').style.visibility = ''; });

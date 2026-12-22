@@ -38,29 +38,36 @@ const OUT = path.join(__dirname, 'shots'); fs.mkdirSync(OUT, { recursive: true }
   await p.screenshot({ path: OUT + '/v02_struk.png' });
   await p.click('#modalBody button:has-text("Selesai")');
 
-  // Charge kartu bank: isi persentase di Pengaturan, lalu bayar pakai kartu
-  await p.evaluate(() => { S.sub.set = 'profil'; App.go('set'); }); await idle();
-  await p.fill('#st_TARIF_PB1', '10'); await p.fill('#st_TARIF_KARTU', '2,5');
-  await p.screenshot({ path: OUT + '/v05_charge_pengaturan.png' });
-  await p.click('#setBody button:has-text("Simpan")'); await idle();
+  // Extra Charge: kasir mengisi persen setelah pajak, nominal keluar otomatis
+  await db.jalankan('api', [{ token: t, action: 'pengaturanSimpan', data: { TARIF_PB1: '10' } }]);
+  await p.reload(); await p.waitForSelector('#app:not([hidden])', { timeout: 15000 }); await idle();
   await p.evaluate(() => App.go('pos')); await idle();
-  await p.setViewportSize({ width: 390, height: 844 });
-  await p.evaluate(() => { document.getElementById('toast').style.visibility = 'hidden'; });
-  await p.evaluate(() => { POS.tambah('M0001'); POS.tambah('M0003'); POS.bayar(); });
-  ok('Tunai: tanpa charge', (await p.textContent('#modalTitle')).includes('66.000') && !(await p.isVisible('#payCharge')));
-  await p.click('#payGrid button[data-m="EDC"]');
-  const isi = await p.textContent('#payCharge');
-  ok('Kartu: rincian charge 2,5% setelah pajak', /66\.000/.test(isi) && /2,5%/.test(isi) && /1\.650/.test(isi) && /67\.650/.test(isi), isi);
-  await p.screenshot({ path: OUT + '/v06_charge_bayar.png' });
-  await p.click('#payGrid button[data-m="QRIS"]');
-  ok('Ganti ke QRIS: charge hilang', (await p.textContent('#modalTitle')).includes('66.000') && !(await p.isVisible('#payCharge')));
+  await p.evaluate(() => { document.getElementById('toast').style.visibility = 'hidden'; POS.tambah('M0001'); POS.tambah('M0003'); });
+  const total = () => p.textContent('#cartGrand');
+  ok('Tanpa isian: total tidak berubah', (await total()).includes('66.000'));
+  await p.click('#posCharge'); await p.keyboard.type('3');
+  ok('Isi 3 → nominal 1.980 dan total 67.980', (await p.textContent('#posChargeRp')) === '1.980' && (await total()).includes('67.980'), await total());
+  await p.keyboard.type(',5');
+  ok('Kursor tetap di isian, 3,5% → 2.310', (await p.inputValue('#posCharge')) === '3,5' && (await p.textContent('#posChargeRp')) === '2.310');
+  await p.fill('#posCharge', '35');
+  ok('Lebih dari 30% → tidak bisa bayar', await p.isDisabled('#btnBayar'));
+  await p.click('button:has-text("Kosongkan")');
+  ok('Kosongkan ikut menghapus Extra Charge', (await p.inputValue('#posCharge')) === '' && (await p.textContent('#posChargeRp')) === '0');
+  await p.evaluate(() => { POS.tambah('M0001'); POS.tambah('M0003'); });
+  await p.fill('#posCharge', '3');
+  await p.screenshot({ path: OUT + '/v05_charge_laptop.png' });
+  await p.setViewportSize({ width: 390, height: 844 }); await p.click('#posBar'); await p.waitForTimeout(400);
+  await p.screenshot({ path: OUT + '/v06_charge_kasir.png' });
+  await p.click('#btnBayar');
+  ok('Layar bayar memakai total + Extra Charge', (await p.textContent('#modalTitle')).includes('67.980'));
   await p.click('#payGrid button[data-m="EDC"]');
   await p.click('#modalBody .btn-primary:has-text("Simpan")'); await idle();
-  ok('Struk memuat charge kartu setelah PB1', /PB1\s*6\.000\s*Extra Charge\s*1\.650\s*TOTAL\s*67\.650/.test(await p.textContent('#modalBody')));
+  ok('Struk memuat Extra Charge setelah PB1', /PB1\s*6\.000\s*Extra Charge 3%\s*1\.980\s*TOTAL\s*67\.980/.test(await p.textContent('#modalBody')));
   await p.screenshot({ path: OUT + '/v07_charge_struk.png' });
   await p.click('#modalBody button:has-text("Selesai")');
-  await p.evaluate(() => { document.getElementById('toast').style.visibility = ''; });
+  ok('Transaksi berikutnya: isian kosong lagi', (await p.inputValue('#posCharge')) === '');
   await p.setViewportSize({ width: 1366, height: 820 });
+  await p.evaluate(() => { document.getElementById('toast').style.visibility = ''; });
 
   // Hapus menu
   await p.evaluate(() => { S.sub.set = 'menu'; App.go('set'); }); await idle();

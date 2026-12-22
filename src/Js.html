@@ -383,9 +383,12 @@ function periodeForm(prefix, dari, sampai, fn, extra) {
 var VIEWS = {};
 
 /* ---------------- POS ---------------- */
+/** Persen gaya Indonesia: 2.5 → "2,5". */
+function nfPersen(v) { return String(Number(v) || 0).replace('.', ','); }
 var POS = {
   menuAktif: function () { return S.boot.menu.filter(function (m) { return m.aktif === 'YA'; }); },
-  hitung: function () {
+  /** metode 'EDC' → ditambah charge kartu bank, dihitung dari total setelah pajak. */
+  hitung: function (metode) {
     var subH = 0, subA = 0;
     S.cart.forEach(function (c) { var s = c.qty * c.harga; if (c.kelompok === 'ALKOHOL') subA += s; else subH += s; });
     var pb1 = Number(S.boot.pengaturan.TARIF_PB1) || 0, sv = Number(S.boot.pengaturan.TARIF_SERVICE) || 0;
@@ -394,7 +397,9 @@ var POS = {
     var nH = subH - dH, nA = subA - dA;
     var sH = Math.round(nH * sv / 100), sA = Math.round(nA * sv / 100);
     var pH = Math.round((nH + sH) * pb1 / 100), pA = Math.round((nA + sA) * pb1 / 100);
-    return { subH: subH, subA: subA, diskon: disk, service: sH + sA, pajak: pH + pA, total: nH + nA + sH + sA + pH + pA, pb1: pb1, sv: sv };
+    var sebelum = nH + nA + sH + sA + pH + pA, ck = Number(S.boot.pengaturan.TARIF_KARTU) || 0;
+    var charge = metode === 'EDC' ? Math.round(sebelum * ck / 100) : 0;
+    return { subH: subH, subA: subA, diskon: disk, service: sH + sA, pajak: pH + pA, charge: charge, total: sebelum + charge, pb1: pb1, sv: sv, ck: ck };
   },
   tambah: function (id) {
     var m = S.boot.menu.filter(function (x) { return x.id === id; })[0];
@@ -450,7 +455,8 @@ var POS = {
         return '<button class="btn btn-sm' + (i === 0 ? ' pas' : '') + '" onclick="POS.setUang(' + v + ')">' + (i === 0 ? 'Uang pas' : nf(v)) + '</button>';
       }).join('') + '</div>' +
       '<p class="tot-line big" style="margin-top:12px"><span>Kembalian</span><span id="payKembali">' + rp(0) + '</span></p></div>' +
-      '<p id="payNonTunai" class="small muted" hidden style="margin-top:14px">Pastikan dana <b>' + rp(h.total) + '</b> sudah masuk sebelum menyimpan. Uang diterima dicatat pas, tanpa kembalian.</p>' +
+      '<div id="payCharge" hidden style="margin-top:14px"></div>' +
+      '<p id="payNonTunai" class="small muted" hidden style="margin-top:14px">Pastikan dana <b id="payDana">' + rp(h.total) + '</b> sudah masuk sebelum menyimpan. Uang diterima dicatat pas, tanpa kembalian.</p>' +
       '<div id="payBon" hidden style="margin-top:14px"><div class="field"><label>Pelanggan (bon)</label><select id="payPlg"><option value="">— pilih pelanggan —</option>' + opt(plg.map(function (k) { return [k.kode, k.kode + ' · ' + k.nama]; }), S.pos.pelanggan) + '</select></div>' +
       (plg.length ? '' : '<p class="small muted">Belum ada pelanggan. Admin menambahkannya di Pengaturan › Kontak.</p>') + '</div>' +
       '<div class="modal-foot"><button class="btn" onclick="UI.close()">Batal</button><button class="btn btn-primary" id="paySimpan" onclick="POS.simpan()">Simpan & Struk</button></div>');
@@ -470,6 +476,12 @@ var POS = {
     S.pay.metode = m;
     Array.prototype.forEach.call(document.querySelectorAll('#payGrid button'), function (b) { b.classList.toggle('on', b.dataset.m === m); });
     $('payTunai').hidden = m !== 'TUNAI'; $('payBon').hidden = m !== 'BON'; $('payNonTunai').hidden = m === 'TUNAI' || m === 'BON';
+    var h = POS.hitung(m);
+    $('modalTitle').textContent = 'Pembayaran · ' + rp(h.total); $('payDana').textContent = rp(h.total);
+    $('payCharge').hidden = !h.charge;
+    $('payCharge').innerHTML = '<div class="tot-line"><span>Total setelah pajak</span><span>' + nf(h.total - h.charge) + '</span></div>' +
+      '<div class="tot-line"><span>Charge kartu ' + nfPersen(h.ck) + '%</span><span>' + nf(h.charge) + '</span></div>' +
+      '<div class="tot-line big"><span>Total dibayar</span><span>' + rp(h.total) + '</span></div>';
     POS.kembali();
   },
   kembali: function () {
@@ -505,6 +517,7 @@ var POS = {
     if (st.diskon) tambah('Diskon', '-' + nf(st.diskon));
     if (st.service) tambah('Service', nf(st.service));
     if (st.pajak) tambah('PB1', nf(st.pajak));
+    if (st.charge) tambah('Charge kartu', nf(st.charge));
     tambah('TOTAL', nf(st.total), 'b big');
     var met = { TUNAI: 'Tunai', QRIS: 'QRIS', TRANSFER: 'Transfer', EDC: 'EDC / Kartu', BON: 'Bon' }[st.metode] || st.metode;
     if (st.metode === 'BON') tambah('Bon ' + (st.pelanggan || ''), nf(st.total));
@@ -568,6 +581,7 @@ var POS = {
     if (st.diskon) rinci.push(['Diskon', '−' + nf(st.diskon)]);
     if (st.service) rinci.push(['Service', nf(st.service)]);
     if (st.pajak) rinci.push(['PB1', nf(st.pajak)]);
+    if (st.charge) rinci.push(['Charge kartu', nf(st.charge)]);
     var bayar = st.metode === 'BON' ? [['Bon', (st.pelanggan || '') + (st.pelanggan ? ' · ' : '') + 'Rp ' + nf(st.total)]]
       : [['Dibayar (' + met + ')', 'Rp ' + nf(st.dibayar)]];
     if (st.metode === 'TUNAI') bayar.push(['Kembalian', 'Rp ' + nf(st.kembali)]);
@@ -822,7 +836,7 @@ var LK = {
       baris('Penjualan bersih', R.netto, 'sum') +
       '<tr class="indent"><td class="small muted">Makanan & minuman (halal)</td><td class="num small muted">' + nf(R.halal) + '</td></tr>' +
       '<tr class="indent"><td class="small muted">Alkohol</td><td class="num small muted">' + nf(R.alkohol) + '</td></tr>' +
-      (R.service ? baris('Service', R.service) : '') + (R.pajak ? baris('PB1', R.pajak) : '') +
+      (R.service ? baris('Service', R.service) : '') + (R.pajak ? baris('PB1', R.pajak) : '') + (R.charge ? baris('Charge kartu bank', R.charge) : '') +
       baris('Total penjualan', R.total, 'grand') +
       (R.void ? '<tr><td class="muted">Struk void (' + R.void + ', tidak dihitung)</td><td class="num muted">' + nf(R.totalVoid) + '</td></tr>' : '') +
       '</table></div></div>' +
@@ -1470,13 +1484,15 @@ var SET = {
       [['NAMA_RESTO', 'Nama resto'], ['ALAMAT', 'Alamat'], ['TAGLINE', 'Tagline (struk)'], ['CATATAN_STRUK', 'Catatan bawah struk']].map(function (k) { return '<div class="field"><label>' + k[1] + '</label><input id="st_' + k[0] + '" value="' + esc(p[k[0]]) + '"' + ro + '></div>'; }).join('') +
       '<div class="field"><label>Tanggal mulai buku</label><input type="date" id="st_MULAI_BUKU" value="' + esc(p.MULAI_BUKU) + '"' + ro + '></div><div></div>' +
       '<div class="field"><label>Tarif PB1 (%) · 0 = belum aktif</label><input id="st_TARIF_PB1" inputmode="decimal" value="' + esc(p.TARIF_PB1) + '"' + ro + '></div>' +
-      '<div class="field"><label>Tarif service (%) · 0 = belum aktif</label><input id="st_TARIF_SERVICE" inputmode="decimal" value="' + esc(p.TARIF_SERVICE) + '"' + ro + '></div></div>' +
+      '<div class="field"><label>Tarif service (%) · 0 = belum aktif</label><input id="st_TARIF_SERVICE" inputmode="decimal" value="' + esc(p.TARIF_SERVICE) + '"' + ro + '></div>' +
+      '<div class="field"><label>Charge kartu bank (%) · 0 = belum aktif</label><input id="st_TARIF_KARTU" inputmode="decimal" value="' + esc(nfPersen(p.TARIF_KARTU)) + '"' + ro + '></div></div>' +
+      '<p class="small muted">Charge kartu bank otomatis ditambahkan setelah pajak bila cara bayar EDC / Kartu.</p>' +
       '<p class="small muted">Tanggal mulai buku adalah tanggal saldo awal. Jurnal tidak bisa dicatat sebelum tanggal ini.</p>' +
       (ro ? '' : '<div class="row"><button class="btn btn-primary" onclick="SET.simpanProfil()">Simpan</button></div>');
   },
   simpanProfil: function () {
     var d = {};
-    ['NAMA_RESTO', 'ALAMAT', 'TAGLINE', 'CATATAN_STRUK', 'MULAI_BUKU', 'TARIF_PB1', 'TARIF_SERVICE'].forEach(function (k) { d[k] = val('st_' + k); });
+    ['NAMA_RESTO', 'ALAMAT', 'TAGLINE', 'CATATAN_STRUK', 'MULAI_BUKU', 'TARIF_PB1', 'TARIF_SERVICE', 'TARIF_KARTU'].forEach(function (k) { d[k] = val('st_' + k); });
     call('pengaturanSimpan', d).then(function (p) { S.boot.pengaturan = p; App.shell(); UI.toast('Pengaturan tersimpan.'); }).catch(gagal);
   },
   akun: function () {
